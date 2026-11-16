@@ -162,3 +162,61 @@ def test_the_process_patterns_are_anchored(source) -> None:
     """An unanchored `pgrep -f app.py` matches the shell running this very script, so `radish stop`
     kills itself mid-command. It did."""
     assert 'pgrep -f -- "^$1"' in source
+
+
+def _matches(pattern_name: str, argv0: str, *args: str) -> bool:
+    """Whether the script's ``pattern_name`` finds a process whose command line is ``argv0 args``.
+
+    The stand-in is a real process, renamed with ``exec -a``, and the search is the script's own
+    ``pgrep`` anchoring with the patterns the script builds — so this checks what `radish stop`
+    would find, not a copy of the regular expression.
+    """
+    lines = SCRIPT.read_text(encoding="utf-8").splitlines()
+    first = next(i for i, line in enumerate(lines) if line.startswith("VENV_PYTHON_RE="))
+    last = next(i for i, line in enumerate(lines) if line.startswith("COMPANION_MATCH="))
+    patterns = "\n".join(lines[first : last + 1])
+
+    # The whole command line goes into the process's name, and `sleep` gets the one argument it
+    # accepts: `pgrep -f` joins the arguments with spaces, so it reads `<argv0> <args> 30`.
+    stand_in = subprocess.Popen(  # noqa: S603
+        ["bash", "-c", 'exec -a "$0" sleep 30', " ".join((argv0, *args))],
+    )
+    try:
+        # Wait for the renamed command line to appear rather than for the process to settle.
+        search = subprocess.run(  # noqa: S603
+            [
+                "bash",
+                "-c",
+                f'REPO="{REPO}"\n{patterns}\n'
+                f'for _ in $(seq 1 40); do pgrep -f -- "^${pattern_name}" && exit 0; sleep 0.05; '
+                "done; exit 1",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    finally:
+        stand_in.kill()
+        stand_in.wait()
+    return str(stand_in.pid) in search.stdout.split()
+
+
+@pytest.mark.parametrize("name", ["python", "python3", "python3.14"])
+def test_the_server_is_found_whichever_name_the_interpreter_was_started_by(name) -> None:
+    """**`radish stop` said "nothing was running" over a live server** (2026-11-16): the pattern
+    was built from `python3` and `uv run` starts the server as `python`. The second server that
+    followed took over the port and killed a dictation in progress."""
+    argv0 = str(REPO / ".venv" / "bin" / name)
+
+    assert _matches("SERVER_MATCH", argv0, "app.py", "--port", "8395")
+    assert _matches("COMPANION_MATCH", argv0, "-m", "app.companion.main")
+
+
+def test_the_patterns_do_not_match_other_programs() -> None:
+    """Still anchored: neither another interpreter nor a name that merely starts the same."""
+    venv = REPO / ".venv" / "bin"
+
+    assert not _matches("SERVER_MATCH", "/usr/bin/python3", "app.py")
+    assert not _matches("SERVER_MATCH", str(venv / "python"), "app.py.bak")
+    assert not _matches("SERVER_MATCH", str(venv / "pythonw"), "app.py")

@@ -1245,6 +1245,11 @@ Done 2026-11-16.
       dictation only. Covered by eight tests, one through the real HTTP client against a socket
       that accepts and never replies.
 - [x] The owner's language model pointed at `http://localhost:9090/v1`, model `default-model`.
+- [x] **`radish stop` found nothing to stop.** Its `pgrep` patterns were built from
+      `.venv/bin/python3`, but `uv run` starts both processes as `python`. So `radish stop`
+      reported "nothing was running" over a live server, and a follow-up `radish` took over the
+      port and cut off a dictation in progress. The patterns now accept any of the interpreter's
+      names. Tested with stand-in processes through `pgrep` itself.
 - [ ] **An endpoint that lists the model and then hangs on the completion** is still bounded only by
       `cleanup_timeout_s` (20 s). Shorten that bound for short dictations if it recurs.
 

@@ -32,8 +32,14 @@ HOST="${API_HOST:-127.0.0.1}"
 BASE="http://$HOST:$PORT"
 LOGS="$REPO/logs"
 
-SERVER_MATCH="$PYTHON app.py"
-COMPANION_MATCH="$PYTHON -m app.companion.main"
+# **Any of the interpreter's names, not the one `require_venv` checks.** `.venv/bin/python3` is a
+# symlink to `python`, and `uv run` starts both processes as `python`, so a pattern built from
+# `$PYTHON` matched nothing: `radish stop` said "nothing was running" over a live server, `radish`
+# then started a second one, and `app.py`'s takeover killed the first mid-dictation (2026-11-16).
+# The repository path is escaped because these are extended regular expressions.
+VENV_PYTHON_RE="$(printf '%s' "$REPO/.venv/bin/python" | sed 's/[][\.*^$()+?{}|]/\\&/g')[0-9.]*"
+SERVER_MATCH="$VENV_PYTHON_RE app\.py( |\$)"
+COMPANION_MATCH="$VENV_PYTHON_RE -m app\.companion\.main( |\$)"
 
 bold() { printf '\033[1m%s\033[0m\n' "$*"; }
 dim() { printf '\033[2m%s\033[0m\n' "$*"; }
