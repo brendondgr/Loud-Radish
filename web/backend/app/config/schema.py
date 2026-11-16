@@ -353,6 +353,13 @@ class DictationConfig(_Base):
     #: against the 8-10 s measured here, tight enough that a stalled model does not eat the words.
     cleanup_timeout_s: float = Field(default=20.0, ge=1.0, le=300.0)
 
+    #: How long the language model has to list its models before this dictation skips the tidy
+    #: and pastes what was said, as if cleanup were off (D-088). A model on this machine answers in
+    #: milliseconds. The check runs while the user is still talking, so the bound only matters
+    #: for an endpoint that accepts the connection and then says nothing, such as an SSH tunnel
+    #: whose far end is down.
+    cleanup_probe_s: float = Field(default=1.0, ge=0.1, le=10.0)
+
     #: Whether to press the paste chord afterwards. Off still leaves the text on the clipboard,
     #: which is the right behaviour for anyone who wants to choose where it lands.
     paste: bool = True

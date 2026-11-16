@@ -60,6 +60,7 @@ from ..recording.sink import WavSink
 from ..vad import build_detector
 from ..vad.base import VoiceActivityDetector
 from . import pipeline
+from .probe import TidyProbe
 
 logger = logging.getLogger(__name__)
 
@@ -188,6 +189,8 @@ class DictationService:
         self._warming: threading.Thread | None = None
         #: Whether the running recording has hit `max_seconds`. Reset on every start.
         self._capped = False
+        #: Whether the tidy has a model to ask, asked while the user talks (D-088).
+        self._probe: TidyProbe | None = None
 
     # -- what it is doing ------------------------------------------------------------
 
@@ -262,6 +265,13 @@ class DictationService:
         # happens during the recording, in the background, and is waited for at the end.
         if not getattr(asr, "is_ready", False):
             self._warm(asr)
+
+        # **The same goes for the tidy's model (D-088).** Whether it is there is asked now, so the
+        # answer is ready when the transcript is, and an endpoint that has no such model costs
+        # nothing at all rather than a request that hangs for twenty seconds.
+        self._probe = (
+            TidyProbe(config, self._backend_factory) if config.dictation.cleanup == "llm" else None
+        )
 
         self._announce("Listening…", "Press the key again when you have finished.")
         self._publish()
@@ -423,7 +433,7 @@ class DictationService:
                 "The recording has been kept."
             )
         chunks = pipeline.cut_at_pauses(path, config, self._detector_factory(config))
-        tidy = config.dictation.cleanup == "llm"
+        tidy = config.dictation.cleanup == "llm" and self._tidy_available(config)
 
         def transcription_done() -> None:
             # Only now does the state say *tidying*: until the last chunk is decoded the user is
@@ -443,6 +453,14 @@ class DictationService:
             on_transcription_done=transcription_done,
         )
         return outcome, len(chunks)
+
+    def _tidy_available(self, config: AppConfig) -> bool:
+        """The probe's answer, or a fresh one when the dictation began without it (D-088)."""
+        probe = self._probe or TidyProbe(config, self._backend_factory)
+        available, why_not = probe.result()
+        if not available:
+            logger.info("Skipping the tidy because %s; pasting what was said", why_not)
+        return available
 
     def _progress(self, verb: str, only_in: str | None = None) -> pipeline.ProgressFn:
         """A notification per chunk — but only once there is more than one to count.

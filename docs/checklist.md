@@ -1234,6 +1234,20 @@ Done 2026-11-08, [plans/readme-overhaul.md](plans/readme-overhaul.md).
 - [ ] **Set the social preview to `docs/assets/main-screen.png`** (Part 7's item, still open: it
       cannot be set from a file).
 
+## Part 14 — Dictation that does not wait on a missing tidy model (D-088)
+
+Done 2026-11-16.
+
+- [x] Diagnosed the intermittent 20-second dictation delay: the tidy request to a relay with no
+      such model, not the speech model (log: transcription 0.5 s; tidy 0.2-21 s, never succeeding).
+- [x] `services/dictation/probe.py`: `GET /models` under `dictation.cleanup_probe_s` (1 s), started
+      when recording begins; a missing, silent or unreachable model skips the tidy for that
+      dictation only. Covered by eight tests, one through the real HTTP client against a socket
+      that accepts and never replies.
+- [x] The owner's language model pointed at `http://localhost:9090/v1`, model `default-model`.
+- [ ] **An endpoint that lists the model and then hangs on the completion** is still bounded only by
+      `cleanup_timeout_s` (20 s). Shorten that bound for short dictations if it recurs.
+
 ## Discovered work
 
 - [ ] **Resize a real window through the portal once.** D-080 is reproduced and verified against

@@ -835,3 +835,165 @@ def test_that_same_answer_is_discarded_at_the_shipped_ceiling(build) -> None:
     final = parts["service"].state()
     assert final.tidied is False
     assert final.text == "open paren self dot value close paren"
+
+
+# -- whether the tidy has a model to ask (D-088) ---------------------------------------------
+
+
+class ListingLlm(FakeLlm):
+    """A language model that can also list its models: slowly, wrongly, or not at all."""
+
+    endpoint = "http://localhost:9090/v1"
+
+    def __init__(
+        self,
+        *args,
+        model_id: str = "default-model",
+        models: tuple[str, ...] = ("default-model",),
+        list_delay: float = 0.0,
+        unreachable: bool = False,
+        **kwargs,
+    ) -> None:
+        super().__init__(*args, **kwargs)
+        self.model_id = model_id
+        self.models = models
+        self.list_delay = list_delay
+        self.unreachable = unreachable
+        self.listed = 0
+
+    async def list_models(self):  # noqa: ANN201
+        from app.services.llm.contract import LlmModelInfo
+
+        self.listed += 1
+        if self.unreachable:
+            raise ConnectionError("connection refused")
+        if self.list_delay:
+            await asyncio.sleep(self.list_delay)
+        return [LlmModelInfo(id=name) for name in self.models]
+
+
+def _dictate(parts, timeout: float = 5.0) -> float:
+    """One whole dictation. Returns the seconds from the second keypress to `done`."""
+    parts["service"].start()
+    pressed = time.monotonic()
+    parts["service"].finish()
+    _settle(parts["service"], timeout=timeout)
+    return time.monotonic() - pressed
+
+
+RAW = "so i was thinking um we should move the meeting"
+
+
+def test_a_listed_model_is_asked_to_tidy(build) -> None:
+    parts = build(llm=ListingLlm())
+
+    _dictate(parts)
+
+    assert parts["llm"].calls == 1
+    assert parts["service"].state().tidied is True
+
+
+def test_a_model_the_endpoint_does_not_have_is_not_asked(build) -> None:
+    """**Measured:** a relay without the configured model sometimes held the request for 19-21 s
+    before saying so. Not asking at all costs nothing."""
+    parts = build(llm=ListingLlm(models=("auto", "skynet")))
+
+    _dictate(parts)
+
+    final = parts["service"].state()
+    assert parts["llm"].calls == 0
+    assert final.text == RAW
+    assert final.tidied is False
+    assert final.delivered is True
+
+
+def test_an_endpoint_that_says_nothing_is_given_up_on_quickly(build) -> None:
+    """An SSH tunnel accepts the connection at once even when nothing answers at the far end."""
+    parts = build(llm=ListingLlm(list_delay=10.0, delay=10.0), **{"dictation.cleanup_probe_s": 0.2})
+
+    waited = _dictate(parts)
+
+    assert parts["llm"].calls == 0
+    assert parts["service"].state().text == RAW
+    assert waited < 2.0, f"a silent endpoint held the dictation for {waited:.1f} s"
+
+
+def test_an_unreachable_endpoint_pastes_what_was_said(build) -> None:
+    parts = build(llm=ListingLlm(unreachable=True))
+
+    _dictate(parts)
+
+    assert parts["llm"].calls == 0
+    assert parts["service"].state().text == RAW
+    assert parts["desk"].pastes == ["ctrl+v"]
+
+
+def test_the_question_is_asked_while_the_user_is_still_talking(build) -> None:
+    parts = build(llm=ListingLlm())
+
+    parts["service"].start()
+    deadline = time.monotonic() + 2.0
+    while parts["llm"].listed == 0 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert parts["llm"].listed == 1, "the probe should start with the recording"
+
+    parts["service"].finish()
+    _settle(parts["service"])
+    assert parts["llm"].listed == 1, "and be asked once per dictation"
+
+
+def test_the_skip_lasts_one_dictation_only(build) -> None:
+    """Nothing is persisted: the tidy comes back as soon as the model does."""
+    parts = build(llm=ListingLlm(models=("auto",)))
+    _dictate(parts)
+    assert parts["llm"].calls == 0
+
+    parts["llm"].models = ("default-model",)
+    _dictate(parts)
+    assert parts["llm"].calls == 1
+    assert parts["service"].state().tidied is True
+
+
+def test_cleanup_off_does_not_ask_either(build) -> None:
+    parts = build(llm=ListingLlm(), **{"dictation.cleanup": "off"})
+
+    _dictate(parts)
+
+    assert parts["llm"].listed == 0
+    assert parts["llm"].calls == 0
+
+
+def test_the_real_client_gives_up_on_a_tunnel_whose_far_end_is_down(tmp_path) -> None:
+    """The case that prompted the probe: a socket that accepts and never replies, through the real
+    HTTP client, must answer within the deadline rather than the client's own timeouts."""
+    import socket
+
+    from app.services.dictation.probe import check
+    from app.services.llm.registry import build_llm
+
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(4)
+    port = listener.getsockname()[1]
+    try:
+        store = ConfigStore(config_path=tmp_path / "config.json")
+        store.update(
+            {
+                "llm.mode": "local",
+                "llm.local.endpoint": f"http://127.0.0.1:{port}/v1",
+                "llm.local.model": "default-model",
+                "dictation.cleanup_probe_s": 0.3,
+            },
+            layer="user",
+        )
+        config = store.resolve()
+
+        began = time.monotonic()
+        available, why_not = check(config, lambda: build_llm(config.llm))
+        took = time.monotonic() - began
+    finally:
+        listener.close()
+
+    assert available is False
+    assert "did not answer" in why_not
+    assert took < 1.0, f"the probe took {took:.2f} s against a 0.3 s deadline"

@@ -218,6 +218,8 @@ TranscriberPrototype/                # this checkout keeps the old name; the pro
 │   │   │   ├── pipeline.py        # The recording cut at pauses; each chunk transcribed whole
 │   │   │   │                      #   and tidied on its own, bounded (D-061), the tidy of one
 │   │   │   │                      #   running while the next transcribes (D-063)
+│   │   │   ├── probe.py           # Whether the tidy has a model to ask, asked while the
+│   │   │   │                      #   user talks; skipped for the dictation if not (D-088)
 │   │   │   └── prompts.py         # What the language model is asked to do, and not do —
 │   │   │                          #   narrower than the polish list by default, not by decree
 │   │   ├── desktop/               # Talking to the desktop the user is sitting in front of:

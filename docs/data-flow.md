@@ -245,6 +245,11 @@ polish · summaries · glossary · chat · dictation tidy
                     body + chat_template_kwargs.enable_thinking=false  (D-073)
 ```
 
+- **A dictation's tidy asks first (D-088).** When the key is first pressed, `TidyProbe` asks the
+  endpoint for `GET /models` with a `dictation.cleanup_probe_s` deadline (1 s). If the endpoint is
+  silent, unreachable, or does not list the configured model, that one dictation is pasted as
+  transcribed, as if `cleanup` were `off`. No completion request is sent, so nothing can hang.
+
 - **A worker that dies mid-pass** is noticed within 0.25 s. A new one loads the same model, and
   the same audio is sent again, so the engine sees one slow pass. The session emits
   `asr-worker-restarted`, a warning that says the recording was not affected.
