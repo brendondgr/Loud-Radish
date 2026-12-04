@@ -27,6 +27,13 @@ whichever text wins is pasted once.
 stops a dictation must not hold an HTTP request open for twenty seconds; the tray and the desktop's
 own notifications report progress instead.
 
+**Two notifications per dictation, never one replaced (D-089).** One with the logo says *recording*
+and stays until the key is pressed again, then is closed. When the words have arrived a new one
+reports what happened: words, timings, and the tidy's tokens (`report.py`). The first version
+replaced a single notification as the dictation progressed, and KDE ignores a replacement for a
+notification it has already expired, so after the first few seconds of the first dictation nothing
+more was ever shown.
+
 **The tidy of one chunk runs while the next is transcribed (D-063).** The speech model and the
 language model are different resources, so running them in sequence made a long dictation wait
 for both in full; the state says `tidying` only once the last chunk has been decoded, because
@@ -54,12 +61,12 @@ from typing import Any
 
 from ...config.schema import AppConfig
 from ...desktop import clipboard, keystroke
-from ...desktop.notification import notify
+from ...desktop.notification import PERSISTENT, close, notify
 from ..audio.formats import SAMPLE_RATE
 from ..recording.sink import WavSink
 from ..vad import build_detector
 from ..vad.base import VoiceActivityDetector
-from . import pipeline
+from . import pipeline, report
 from .probe import TidyProbe
 
 logger = logging.getLogger(__name__)
@@ -109,6 +116,14 @@ class DictationState:
     timings: dict[str, float] = field(default_factory=dict)
     #: How many pieces the recording was cut into, each ending in a pause (D-061).
     chunks: int = 0
+    #: What the tidy cost: ``requests``, ``prompt`` and ``completion`` tokens, and whether the
+    #: counts are ``estimated``. Empty when there was no tidy (D-089).
+    tokens: dict[str, Any] = field(default_factory=dict)
+    #: Things the summary notification should mention: a paste that did not happen, a tidy that
+    #: was skipped.
+    notes: list[str] = field(default_factory=list)
+    #: The length limit in minutes, when the recording was stopped by it rather than by the key.
+    capped_at: float = 0.0
 
     @property
     def recording(self) -> bool:
@@ -133,6 +148,9 @@ class DictationState:
             "started_at": self.started_at,
             "timings": {name: round(value, 2) for name, value in self.timings.items()},
             "chunks": self.chunks,
+            "tokens": dict(self.tokens),
+            "notes": list(self.notes),
+            "capped_at": self.capped_at,
         }
 
     def summary(self) -> str:
@@ -166,6 +184,7 @@ class DictationService:
         session_busy: Callable[[], bool] = lambda: False,
         emit: Callable[[str, dict[str, Any]], None] | None = None,
         notifier: Callable[..., Any] = notify,
+        closer: Callable[[int], Any] = close,
     ) -> None:
         self._config_provider = config_provider
         self._asr_provider = asr_provider
@@ -177,6 +196,7 @@ class DictationService:
         self._session_busy = session_busy
         self._emit = emit or (lambda _name, _payload: None)
         self._notify = notifier
+        self._close = closer
 
         self._lock = threading.RLock()
         self._state = DictationState()
@@ -184,6 +204,9 @@ class DictationService:
         self._sink: WavSink | None = None
         self._path: Path | None = None
         self._started: float = 0.0
+        #: When the key was pressed the second time, for "ready N s after you stopped".
+        self._stopped: float = 0.0
+        #: The *recording* notification while it is on screen, else 0.
         self._notification_id = 0
         self._worker: threading.Thread | None = None
         self._warming: threading.Thread | None = None
@@ -196,7 +219,15 @@ class DictationService:
 
     def state(self) -> DictationState:
         with self._lock:
-            snapshot = DictationState(**vars(self._state))
+            fields = vars(self._state)
+            snapshot = DictationState(
+                **{
+                    **fields,
+                    "timings": dict(fields["timings"]),
+                    "tokens": dict(fields["tokens"]),
+                    "notes": list(fields["notes"]),
+                }
+            )
             if snapshot.state == RECORDING:
                 snapshot.seconds = time.monotonic() - self._started
             return snapshot
@@ -237,6 +268,7 @@ class DictationService:
         with self._lock:
             self._source, self._sink, self._path = source, sink, path
             self._started = time.monotonic()
+            self._stopped = 0.0
             self._capped = False
             self._state = DictationState(
                 state=RECORDING, started_at=started_at.isoformat(timespec="seconds")
@@ -273,7 +305,7 @@ class DictationService:
             TidyProbe(config, self._backend_factory) if config.dictation.cleanup == "llm" else None
         )
 
-        self._announce("Listening…", "Press the key again when you have finished.")
+        self._show_recording()
         self._publish()
         return self.state()
 
@@ -305,13 +337,15 @@ class DictationService:
             if self._state.state != RECORDING:
                 raise DictationError("Nothing is being dictated.")
             source, sink, path = self._source, self._sink, self._path
-            elapsed = time.monotonic() - self._started
+            self._stopped = time.monotonic()
+            elapsed = self._stopped - self._started
             self._source = self._sink = None
             self._state.state = TRANSCRIBING
             self._state.seconds = elapsed
 
         _quietly(source.stop)
         _quietly(sink.close)
+        self._hide_recording()
 
         captured = sink.samples / float(sink.sample_rate or SAMPLE_RATE)
         with self._lock:
@@ -338,7 +372,8 @@ class DictationService:
         _quietly(source.stop if source else None)
         _quietly(sink.close if sink else None)
         _discard(path)
-        self._announce("Dictation cancelled", "")
+        self._hide_recording()
+        self._announce("Dictation cancelled", "Nothing was transcribed or pasted.")
         self._publish()
         return self.state()
 
@@ -354,12 +389,9 @@ class DictationService:
             if self._sink is not sink or self._capped:
                 return
             self._capped = True
-            minutes = self._config_provider().dictation.max_seconds / 60.0
+            self._state.capped_at = self._config_provider().dictation.max_seconds / 60.0
 
         def stop() -> None:
-            self._announce(
-                f"Reached the {minutes:g}-minute limit", "Delivering what was said so far."
-            )
             try:
                 self.finish()
             except DictationError as exc:
@@ -381,10 +413,21 @@ class DictationService:
                 # The wait *after* transcription, which is the only part of the tidy anyone
                 # experiences: every earlier chunk was tidied while a later one transcribed.
                 timings["tidy"] = outcome.tidy_wait_s
+                # And the whole of it, overlapped or not, for the summary notification.
+                timings["tidy_work"] = outcome.tally.seconds
+            tokens = _tokens_of(outcome.tally)
+            if outcome.tally.requests and outcome.raw and not outcome.all_tidied:
+                self._note("Some of it was not tidied, so it was pasted as spoken.")
 
             if not outcome.raw:
                 self._settle(
-                    DONE, text="", delivered=False, seconds=captured, timings=timings, chunks=chunks
+                    DONE,
+                    text="",
+                    delivered=False,
+                    seconds=captured,
+                    timings=timings,
+                    chunks=chunks,
+                    tokens=tokens,
                 )
                 _discard(path, keep=config.dictation.keep_audio)
                 return
@@ -410,6 +453,7 @@ class DictationService:
                 backend=backend,
                 timings=timings,
                 chunks=chunks,
+                tokens=tokens,
             )
         except Exception as exc:  # noqa: BLE001 - a background thread has nowhere to raise
             logger.exception("Dictation failed")
@@ -425,7 +469,6 @@ class DictationService:
         asr = self._asr_provider()
         warming = self._warming
         if warming is not None and warming.is_alive():
-            self._announce("Loading the speech model…", "This happens once.")
             warming.join(timeout=MODEL_LOAD_TIMEOUT_S)
         if not getattr(asr, "is_ready", False):
             raise DictationError(
@@ -440,16 +483,15 @@ class DictationService:
             # waiting on the speech model, whatever the tidy worker is doing beside it.
             if tidy:
                 self._set_state(TIDYING)
-                self._announce("Tidying…", "")
 
+        # No notification per chunk any more (D-089): the tray shows the state, and the
+        # notification after the recording is the summary.
         outcome = pipeline.transcribe_and_tidy(
             chunks,
             asr.transcribe,
             config,
             self._backend_factory,
             tidy=tidy,
-            on_transcribed=self._progress("Transcribing…"),
-            on_tidied=self._progress("Tidying…", only_in=TIDYING),
             on_transcription_done=transcription_done,
         )
         return outcome, len(chunks)
@@ -460,25 +502,8 @@ class DictationService:
         available, why_not = probe.result()
         if not available:
             logger.info("Skipping the tidy because %s; pasting what was said", why_not)
+            self._note(f"Not tidied: {why_not}.")
         return available
-
-    def _progress(self, verb: str, only_in: str | None = None) -> pipeline.ProgressFn:
-        """A notification per chunk — but only once there is more than one to count.
-
-        ``only_in`` restricts it to one state. The tidy worker reports progress while the
-        transcription is still running, and two threads replacing the same notification with
-        "Transcribing 3 of 5" and "Tidying 2 of 5" in turn reads as a flicker rather than progress —
-        so the tidy is only reported once it is the thing being waited for.
-        """
-
-        def report(index: int, total: int) -> None:
-            if total <= 1:
-                return
-            if only_in is not None and self.state().state != only_in:
-                return
-            self._announce(f"{verb} {index + 1} of {total}", "")
-
-        return report
 
     def _hand_over(self, text: str, config: AppConfig) -> tuple[bool, str]:
         """Clipboard first, then the keystroke — and only if the clipboard really took it."""
@@ -487,25 +512,20 @@ class DictationService:
             raise DictationError(f"The clipboard would not take the text: {copied.describe()}")
 
         if not config.dictation.paste:
-            self._announce("Copied to the clipboard", text[:160])
             return False, copied.backend
 
         # **Verified before pressing paste.** Pasting over a clipboard that still holds the
         # previous thing puts someone else's text into the document and looks like it worked.
         landed = clipboard.read_back()
         if landed and landed.strip() != text.strip():
-            self._announce("Copied, but not pasted", "The clipboard did not take the new text.")
+            self._note("Not pasted: the clipboard did not take the new text.")
             return False, copied.backend
 
         pressed = keystroke.paste(config.dictation.paste_chord)
         if not pressed.ok:
-            self._announce(
-                "Copied to the clipboard",
-                f"Could not paste it for you: {pressed.describe()}. Press paste yourself.",
-            )
+            self._note(f"Could not paste it for you ({pressed.describe()}). Press paste yourself.")
             return False, copied.backend
 
-        self._announce("Pasted", text[:160])
         return True, pressed.backend
 
     # -- housekeeping ----------------------------------------------------------------
@@ -518,32 +538,66 @@ class DictationService:
             self._state.state = state
         self._publish()
 
+    def _note(self, line: str) -> None:
+        with self._lock:
+            self._state.notes.append(line)
+
     def _settle(self, state: str, **fields: Any) -> None:
         with self._lock:
             current = vars(self._state)
             current.update(state=state, **fields)
+            if self._stopped:
+                current["timings"] = {
+                    **current["timings"],
+                    "total": time.monotonic() - self._stopped,
+                }
             self._state = DictationState(**current)
         self._publish()
+        # The summary, as a notification of its own: the recording one is already closed.
         final = self.state()
-        if state == ERROR:
-            self._announce("Dictation failed", final.error)
-        elif state == DONE and not final.text:
-            self._announce("Nothing was said", "The recording was silent.")
+        self._announce(report.headline(final), report.body(final))
 
     def _publish(self) -> None:
         self._emit("dictation.state", self.state().as_dict())
 
-    def _announce(self, summary: str, body: str) -> None:
-        """One notification per dictation, replaced as it progresses rather than stacked."""
+    def _show_recording(self) -> None:
+        """The logo and *recording*, on screen until the key is pressed again."""
+        self._hide_recording()
+        identifier = self._announce(
+            "Recording", "Press the key again when you have finished.", timeout_ms=PERSISTENT
+        )
+        with self._lock:
+            self._notification_id = identifier
+
+    def _hide_recording(self) -> None:
+        with self._lock:
+            identifier, self._notification_id = self._notification_id, 0
+        if identifier:
+            _quietly(lambda: self._close(identifier))
+
+    def _announce(self, summary: str, body: str, **options: Any) -> int:
+        """A new notification, never a replacement (D-089). Returns its id, or 0."""
         try:
-            result = self._notify(summary, body, replaces=self._notification_id)
+            result = self._notify(summary, body, **options)
         except Exception:  # noqa: BLE001
-            return
+            return 0
         if getattr(result, "ok", False) and str(result.detail).isdigit():
-            self._notification_id = int(result.detail)
+            return int(result.detail)
+        return 0
 
 
 # -- module helpers ------------------------------------------------------------------
+
+
+def _tokens_of(tally: pipeline.TidyTally) -> dict[str, Any]:
+    if not tally.requests:
+        return {}
+    return {
+        "requests": tally.requests,
+        "prompt": tally.prompt_tokens,
+        "completion": tally.completion_tokens,
+        "estimated": tally.estimated,
+    }
 
 
 def _default_source(config: AppConfig):  # noqa: ANN202
