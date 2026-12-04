@@ -416,8 +416,6 @@ class DictationService:
                 # And the whole of it, overlapped or not, for the summary notification.
                 timings["tidy_work"] = outcome.tally.seconds
             tokens = _tokens_of(outcome.tally)
-            if outcome.tally.requests and outcome.raw and not outcome.all_tidied:
-                self._note("Some of it was not tidied, so it was pasted as spoken.")
 
             if not outcome.raw:
                 self._settle(
@@ -502,7 +500,6 @@ class DictationService:
         available, why_not = probe.result()
         if not available:
             logger.info("Skipping the tidy because %s; pasting what was said", why_not)
-            self._note(f"Not tidied: {why_not}.")
         return available
 
     def _hand_over(self, text: str, config: AppConfig) -> tuple[bool, str]:
@@ -518,12 +515,13 @@ class DictationService:
         # previous thing puts someone else's text into the document and looks like it worked.
         landed = clipboard.read_back()
         if landed and landed.strip() != text.strip():
-            self._note("Not pasted: the clipboard did not take the new text.")
+            self._note("Not pasted: press paste yourself")
             return False, copied.backend
 
         pressed = keystroke.paste(config.dictation.paste_chord)
         if not pressed.ok:
-            self._note(f"Could not paste it for you ({pressed.describe()}). Press paste yourself.")
+            logger.info("Could not paste the dictation: %s", pressed.describe())
+            self._note("Not pasted: press paste yourself")
             return False, copied.backend
 
         return True, pressed.backend

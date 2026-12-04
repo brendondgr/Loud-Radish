@@ -1268,8 +1268,8 @@ Done 2026-12-04.
       the direct D-Bus call is the fallback. Checked 2026-12-04: two dictations in a row through
       the real service and Plasma, four notifications, each with its own id.
 - [x] A new summary notification once the words arrive (`services/dictation/report.py`): words,
-      recording length, transcription time and chunks, tidy time and tokens, a paste that did not
-      happen, a tidy that was skipped, and how long after the stop it was ready. The per-chunk
+      one short line each for Recorded, Transcription, `LLM Tidying: 412 tokens, 1.9 s` (or `N/A`;
+      the reason goes to the log), and Total, plus "Not pasted: press paste yourself" if so. The per-chunk
       progress notifications are gone; the tray still shows the state.
 - [x] `LlmBackend.complete_with_usage` returns the provider's token counts; the tidy estimates them
       (and says "about") when the provider sent none. `GET /api/dictation` gains `tokens`, `notes`,

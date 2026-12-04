@@ -112,13 +112,16 @@ def test_every_dictation_gets_its_own_notices_and_none_replaces_another(build, s
 
 
 def test_the_summary_says_how_long_each_part_took(build, screen) -> None:
-    _dictate(build(**{"dictation.cleanup": "off"}))
+    service = build(**{"dictation.cleanup": "off"})
+    _dictate(service)
 
     body = screen.last()["body"]
-    assert "Recorded 2.0 s" in body
-    assert "Transcribed in" in body
-    assert "Ready" in body
-    assert "Tidied" not in body
+    assert body.splitlines() == [
+        "Recorded: 2.0 s",
+        f"Transcription: {report.duration(service.state().timings['transcribe'])}",
+        "LLM Tidying: N/A",
+        f"Total: {report.duration(service.state().timings['total'])}",
+    ]
 
 
 class CountingLlm(FakeLlm):
@@ -133,8 +136,8 @@ def test_the_tidy_reports_the_providers_own_token_counts(build, screen) -> None:
     _dictate(service)
 
     body = screen.last()["body"]
-    assert "120 tokens in, 30 out" in body
-    assert "about" not in body
+    assert "LLM Tidying: 150 tokens, " in body
+    assert "~" not in body
     assert service.state().tokens == {
         "requests": 1,
         "prompt": 120,
@@ -151,8 +154,7 @@ def test_counts_the_provider_did_not_send_are_estimated_and_say_so(build, screen
     state = service.state()
     assert state.tokens["estimated"] is True
     assert state.tokens["prompt"] > state.tokens["completion"] > 0
-    assert "Tidied in" in screen.last()["body"]
-    assert "about " in screen.last()["body"]
+    assert "LLM Tidying: ~" in screen.last()["body"]
 
 
 def test_a_paste_that_did_not_happen_is_in_the_summary(build, screen, desk) -> None:  # noqa: F811
@@ -160,7 +162,7 @@ def test_a_paste_that_did_not_happen_is_in_the_summary(build, screen, desk) -> N
     _dictate(build(**{"dictation.cleanup": "off"}))
 
     assert screen.last()["summary"] == "Copied 10 words"
-    assert "Press paste yourself" in screen.last()["body"]
+    assert "Not pasted: press paste yourself" in screen.last()["body"]
 
 
 def test_a_cancelled_dictation_takes_the_recording_notice_down(build, screen) -> None:
@@ -184,6 +186,18 @@ def test_reaching_the_limit_is_in_the_summary(build, screen) -> None:
 
     assert "stopped at the 0.1-minute limit" in screen.last()["summary"]
     assert screen.closed, "the recording notice must come down when the limit stops it"
+
+
+def test_a_tidy_with_no_model_says_only_n_a(build, screen) -> None:
+    class Missing(FakeLlm):
+        async def complete(self, messages, _options=None):  # noqa: ANN001
+            raise RuntimeError("No local server address is set.")
+
+    _dictate(build(llm=Missing()))
+
+    body = screen.last()["body"]
+    assert "LLM Tidying: N/A" in body
+    assert "server address" not in body
 
 
 @pytest.mark.parametrize(

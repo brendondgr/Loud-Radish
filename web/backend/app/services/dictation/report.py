@@ -32,7 +32,10 @@ def headline(state: DictationState) -> str:
 
 
 def body(state: DictationState) -> str:
-    """The lines under the headline. Each one appears only when there is something to say."""
+    """The lines under the headline: one short ``Label: value`` each, no explanations.
+
+    The owner asked for it kept this simple. Why a tidy did not run goes to the log, not here.
+    """
     lines: list[str] = []
     if state.state == "error" and state.error:
         lines.append(state.error)
@@ -40,26 +43,31 @@ def body(state: DictationState) -> str:
     timings = state.timings
     recorded = timings.get("recorded", state.seconds)
     if recorded:
-        lines.append(f"Recorded {duration(recorded)}")
+        lines.append(f"Recorded: {duration(recorded)}")
 
     if "transcribe" in timings:
-        pieces = f" in {state.chunks} chunks" if state.chunks > 1 else ""
-        lines.append(f"Transcribed{pieces} in {duration(timings['transcribe'])}")
+        pieces = f" ({state.chunks} chunks)" if state.chunks > 1 else ""
+        lines.append(f"Transcription: {duration(timings['transcribe'])}{pieces}")
 
-    tokens = state.tokens
-    if tokens.get("requests"):
-        line = f"Tidied in {duration(timings.get('tidy_work', 0.0))}"
-        total = tokens.get("prompt", 0) + tokens.get("completion", 0)
-        if total:
-            about = "about " if tokens.get("estimated") else ""
-            line += f" · {about}{tokens['prompt']:,} tokens in, {tokens['completion']:,} out"
-        lines.append(line)
+    if state.text or state.tokens:
+        lines.append(f"LLM Tidying: {tidying(state)}")
 
     lines.extend(state.notes)
 
     if "total" in timings and state.text:
-        lines.append(f"Ready {duration(timings['total'])} after you stopped")
+        lines.append(f"Total: {duration(timings['total'])}")
     return "\n".join(lines)
+
+
+def tidying(state: DictationState) -> str:
+    """``412 tokens, 1.9 s``, ``~412 tokens, 1.9 s`` when estimated, or ``N/A`` when the model
+    answered nothing (cleanup off, no model, or every request failed)."""
+    tokens = state.tokens
+    total = int(tokens.get("prompt", 0)) + int(tokens.get("completion", 0))
+    if not total:
+        return "N/A"
+    about = "~" if tokens.get("estimated") else ""
+    return f"{about}{total:,} tokens, {duration(state.timings.get('tidy_work', 0.0))}"
 
 
 def duration(seconds: float) -> str:
@@ -72,4 +80,4 @@ def duration(seconds: float) -> str:
     return f"{minutes} min {rest:02d} s"
 
 
-__all__ = ["body", "duration", "headline"]
+__all__ = ["body", "duration", "headline", "tidying"]
