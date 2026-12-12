@@ -148,6 +148,69 @@ beats on both speed and accuracy.
 On CPU only, `small` remains the right choice: turbo's 11× batch works out to well under real time
 once the streaming overhead is applied.
 
+### The second engine: Cohere Transcribe 2 (D-090)
+
+Measured 2026-12-12 on the same machine, **on the GPU**, each combination in its own process after
+a warm pass, through transcribe.cpp 0.6.0 on Vulkan (Cohere) and the ROCm build of CTranslate2
+(Whisper, `beam_size=1`, word timestamps on, its own silence filter off so both engines see the same
+audio). Three kinds of audio:
+
+- **Five scripted talks** (`docs/assets/talks/`, 13 minutes, read by `espeak-ng`). The only audio
+  here with an exact reference, so the only column that is a true word error rate. The speech is
+  synthetic and clean, so it flatters every model.
+- **50 real dictations and 9 real recordings** (83 minutes) from this machine's `data/`. No
+  reference exists, so each engine is scored against a fresh `large-v3-turbo` pass. That
+  measures *disagreement*, not error: turbo is the yardstick only because it is the strongest
+  Whisper. Fillers ("uh", "um") and stutters are dropped first, because Cohere's verbatim style
+  keeps them and Whisper's does not.
+- **30 s of digital silence and 30 s of quiet room noise.**
+
+| Engine and model | Precision | Batch speed, talks / real audio | WER, scripted talks | Disagreement with turbo, dictations / recordings | Words on silence / noise |
+|---|---|---|---|---|---|
+| Cohere `cohere-transcribe-2.0-nano` | Q8_0 (`int8`) | **154× / 187–193×** | 2.9% | 12.8% / 13.6% | 0 / 0 (165 before the zero guard) |
+| Cohere `cohere-transcribe-2.0-nano` | F16 (`float16`) | 127× / 154–165× | 2.9% | 12.8% / 13.6% | 0 / 0 |
+| Cohere `cohere-transcribe-2.0` (2B) | Q8_0 (`int8`) | 59× / 68–69× | **1.0%** | 12.5% / 12.8% | 0 / 0 |
+| Whisper `large-v3-turbo` | `float16` | 29× / 18–20× | 1.8% | — | 2 / 2 |
+| Whisper `small` | `float16` | 24× / 24–33× | 2.8% | 14.1% / 21.0% | 1 / 0 |
+
+What the rows support:
+
+- **Nano is five to eight times faster than any Whisper here**, at `small`'s accuracy on clean speech
+  and closer to turbo than `small` is on real speech. Q8_0 is faster than F16 on this iGPU and
+  scores identically, so `int8` is the precision to use.
+- **The 2B is the most accurate engine measured** (1.0% against turbo's 1.8% on the talks) and still
+  two to three times faster than turbo. Where it and turbo disagree on the real seminars, a sample
+  read by eye favours the 2B on technical words: "buffer atoms" for turbo's "buffer items",
+  "exchange coefficient" for "exchange position", "hence the idea" for "hence the island".
+- **The stored Whisper dictations had lost speech.** In several, the saved raw text was the first
+  few words of a 20–100 s dictation ("Okay, so when it's"); both Cohere models transcribed all of
+  it. That is why disagreement with the stored text is not reported: it measures Whisper's
+  dropouts as much as anything.
+- **Exact zeros are the one input Nano mishandles**: it loops "I'm gonna go ahead and do this." to
+  its decode budget. Noise as quiet as 1e-6 returns nothing. The backend answers an all-zero buffer
+  itself and dithers the rest at about -100 dBFS; the 2B does not have the fault.
+- **Numbers are written as spoken.** Cohere has no inverse text normalisation: a dictated "128"
+  came back as "one twenty eight", though a talk's "$400" came back as "$400".
+
+**Live, through the streaming pipeline** (`scripts/run_file_session.py` at real time, the isolated
+worker, LocalAgreement-2, the invented-speech filter; Whisper with its own silence filter and
+rolling prompt on, as the application runs it). Two clips: the lighthouse talk (2 min, scripted, so
+WER is exact) and the first 150 s of a real seminar recording.
+
+| Engine and model | Live speed, talk / seminar | Commit latency, median (p95) | WER live, talk |
+|---|---|---|---|
+| Cohere Nano | **21.6× / 26.8×** | 1.30 s (5.12 s) / 1.05 s (1.49 s) | 10.6% |
+| Cohere 2B | 11.9× / 12.2× | 1.05 s (1.73 s) / 1.08 s (1.70 s) | **4.4%** |
+| Whisper `large-v3-turbo` | 2.1× / 1.9× | 1.34 s (3.14 s) / 1.26 s (3.13 s) | 15.3% |
+
+Streaming costs every engine accuracy, because each pass sees a short buffer without the sentence
+around it ("Fresnel" heard as "threshold"). It costs Cohere less than Whisper: the 2B live is more
+accurate than turbo live by a factor of three and five to six times faster, with commit latency
+under 1.1 s. Both Cohere models keep up live with ample room; turbo's headroom is about 2×.
+
+The CPU is a fallback only (D-071 reloads the model there after repeated GPU faults). Measured once
+for that purpose: Nano 47–51×, the 2B 14–15×.
+
 ## GPU acceleration on AMD (ROCm)
 
 `faster-whisper` uses CTranslate2, which added AMD support in **v4.7.0**. The wheel on PyPI is
@@ -235,6 +298,9 @@ It is the harder option for *this* application regardless. The transcriber needs
 containerising it means passing `/dev/snd` through as well as the GPU, the port, and the data
 directory — whereas on the host the whole thing is two packages and a wheel. A container earns its
 keep when the alternative is a PyTorch-based ASR backend, not here.
+
+That second backend now exists, though not as `whisper.cpp`: **Cohere Transcribe 2** runs on
+transcribe.cpp's Vulkan build with no ROCm at all (D-090, measured above).
 
 If ROCm proves troublesome, `whisper.cpp` with its Vulkan backend is the fallback: it runs on the
 same iGPU through RADV with no ROCm at all, at the cost of writing a second ASR backend against

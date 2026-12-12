@@ -109,7 +109,9 @@ TranscriberPrototype/                # this checkout keeps the old name; the pro
 │   │   │       ├── contract.py    # Interface, word tokens, capability declaration
 │   │   │       ├── registry.py    # Backend registration and construction
 │   │   │       ├── mock.py        # Scripted backend; what makes the engine testable
-│   │   │       ├── faster_whisper.py  # The real default, optional dependency
+│   │   │       ├── faster_whisper.py  # The default engine: Whisper on CTranslate2
+│   │   │       ├── cohere.py      # The second engine: Cohere Transcribe 2 and Nano on
+│   │   │       │                  #   transcribe.cpp, Vulkan or CPU (D-090)
 │   │   │       ├── hallucination.py  # Discards text the model invented (D-019)
 │   │   │       ├── prompting.py   # Session and rolling-context term biasing
 │   │   │       ├── isolated.py    # A GPU backend in its own process: supervised, restarted after
@@ -220,6 +222,8 @@ TranscriberPrototype/                # this checkout keeps the old name; the pro
 │   │   │   │                      #   running while the next transcribes (D-063)
 │   │   │   ├── probe.py           # Whether the tidy has a model to ask, asked while the
 │   │   │   │                      #   user talks; skipped for the dictation if not (D-088)
+│   │   │   ├── report.py          # The summary notification after a dictation: words,
+│   │   │   │                      #   timings, the tidy's tokens (D-089)
 │   │   │   └── prompts.py         # What the language model is asked to do, and not do —
 │   │   │                          #   narrower than the polish list by default, not by decree
 │   │   ├── desktop/               # Talking to the desktop the user is sitting in front of:
@@ -229,7 +233,7 @@ TranscriberPrototype/                # this checkout keeps the old name; the pro
 │   │   │   ├── clipboard.py       # wl-copy → klipper → xclip
 │   │   │   ├── keystroke.py       # ydotool → wtype. That order was measured, not assumed
 │   │   │   └── notification.py    # org.freedesktop.Notifications, for when nobody is looking
-│   │   │                          #   at the browser
+│   │   │                          #   at the browser. notify-send first, as GAIFA does (D-089)
 │   │   ├── companion/             # The desktop presence — a remote control, not a rewrite (D-024)
 │   │   │   ├── visual_states.py   # (capture mode, run state) → which picture the instrument shows
 │   │   │   ├── aperture.py        # Draws one frame of it, from docs/motion-spec.md
@@ -264,6 +268,7 @@ TranscriberPrototype/                # this checkout keeps the old name; the pro
 │   │   │                          #   transcript/, chat/, details/ (D-086), settings/
 │   │   └── static/
 │   │       ├── brand/radish.svg   # The mark — tab icon, header, export, desktop entry (D-038)
+│   │       ├── brand/radish-256.png # The mark as a PNG, for desktop notifications (D-089)
 │   │       ├── css/               # tokens, base, layout + one file per component
 │   │       └── js/                # main, session-start (the record sheet → start request,
 │   │                              #   D-075), sessions (the Recordings page) + core/, transport/,

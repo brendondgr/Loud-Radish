@@ -238,6 +238,7 @@ asr-worker thread ──► AsrLifecycle.transcribe ──► GpuTurns.speech_pa
                                    IsolatedAsrBackend ──┤  one request at a time
                                                         ▼
                               socket (pickled numpy array) ──► worker process: faster-whisper
+                                                                 or Cohere Transcribe (D-090)
                                                         ◄── AsrResult, or ("error", kind, text)
 
 polish · summaries · glossary · chat · dictation tidy

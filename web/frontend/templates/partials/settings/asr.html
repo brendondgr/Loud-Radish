@@ -86,9 +86,24 @@
         A two-letter code. Setting it explicitly is more reliable than detection, which occasionally
         switches language mid-talk on a technical term.
       </p>
+      <p class="field__hint" data-when="asr.backend=cohere-transcribe">
+        Cohere Transcribe knows fourteen: en, fr, de, it, es, pt, el, nl, pl, zh, ja, ko, vi, ar.
+        For any other language, use the Whisper engine.
+      </p>
     </div>
 
-    <div class="field field--inline">
+    <div class="field" data-when="asr.backend=cohere-transcribe">
+      <label class="field__label" for="asr-style">Transcript style</label>
+      <select class="field__control" id="asr-style" data-config="asr.transcript_style">
+        <option value="verbatim">Verbatim — every um, repeat and false start</option>
+        <option value="clean">Clean — the model drops fillers and false starts</option>
+      </select>
+      <p class="field__hint">
+        Verbatim is the faithful record; the minute-by-minute polish tidies it for reading anyway.
+      </p>
+    </div>
+
+    <div class="field field--inline" data-when="asr.backend=faster-whisper|mock">
       <label class="field__label field__label--inline" for="asr-beam">Beam size</label>
       <input
         class="field__control field__control--number"
@@ -111,6 +126,10 @@
       Paste the speaker's name, the venue, and any jargon before the talk. The model is biased
       toward these spellings, which is the single most effective thing available for a seminar full
       of proper nouns it has never seen.
+    </p>
+    <p class="settings__blurb" data-when="asr.backend=cohere-transcribe">
+      <strong>Not used with Cohere Transcribe</strong>, which has no way to take them. They are kept
+      for when the Whisper engine is chosen again.
     </p>
 
     <div class="field">
@@ -151,8 +170,12 @@
       These discard it. Loosening them lets more of it through; tightening them risks dropping
       speech that was quiet, accented, or far from the microphone.
     </p>
+    <p class="settings__blurb" data-when="asr.backend=cohere-transcribe">
+      Cohere Transcribe reports no confidence of its own, so only the phrase list below applies to
+      it. Measured here, it returned nothing at all on silence and on room noise.
+    </p>
 
-    <div class="field field--switch">
+    <div class="field field--switch" data-when="asr.backend=faster-whisper|mock">
       <input type="checkbox" id="asr-vad-filter" data-config="asr.vad_filter" />
       <label class="field__label field__label--inline" for="asr-vad-filter">
         Skip non-speech before transcribing
@@ -170,6 +193,7 @@
       </label>
     </div>
 
+    <div data-when="asr.backend=faster-whisper|mock">
     <div class="field field--inline" data-when="asr.hallucination.enabled=true">
       <label class="field__label field__label--inline" for="asr-no-speech">Discard above</label>
       <input
@@ -187,6 +211,7 @@
         default; lower discards more.
       </p>
     </div>
+    </div>
 
     <div class="field field--switch" data-when="asr.hallucination.enabled=true">
       <input type="checkbox" id="asr-phrases" data-config="asr.hallucination.drop_phrases_enabled" />
@@ -199,6 +224,7 @@
       </p>
     </div>
 
+    <div data-when="asr.backend=faster-whisper|mock">
     <div class="field field--inline settings__group--advanced" data-when="asr.hallucination.enabled=true">
       <label class="field__label field__label--inline" for="asr-word-confidence">Discard words below</label>
       <input
@@ -215,6 +241,7 @@
         Off at 0, which is the default. A blunt measure — it penalises quiet speakers rather than
         invented text specifically.
       </p>
+    </div>
     </div>
   </div>
 

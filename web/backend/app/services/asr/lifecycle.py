@@ -28,7 +28,7 @@ from ..gpu.turns import GpuTurns, shared_turns
 from .contract import AsrBackend, AsrLoadError, AsrResult
 from .hallucination import judge
 from .isolated import IsolatedAsrBackend, NoticeListener
-from .registry import build_backend
+from .registry import build_backend, load_note
 
 logger = logging.getLogger(__name__)
 
@@ -163,7 +163,7 @@ class AsrLifecycle:
             backend = build_backend(self._config)
             if isinstance(backend, IsolatedAsrBackend):
                 backend.set_notice_listener(self._on_notice)
-            await self._report(LoadState.LOADING, backend.model_id, "Loading model")
+            await self._report(LoadState.LOADING, backend.model_id, load_note(self._config))
 
             try:
                 await asyncio.to_thread(backend.load)

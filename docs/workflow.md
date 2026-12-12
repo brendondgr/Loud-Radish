@@ -32,7 +32,7 @@ That is the whole install, and **`uv run app.py` performs it for you** — there
 add and no second command to remember (Decision **D-023**).
 
 Everything the application can do is an ordinary dependency: real transcription
-(`faster-whisper`), microphone and loopback capture (`sounddevice`), the Silero voice detector
+(`faster-whisper`, and `transcribe-cpp` for the second engine, D-090), microphone and loopback capture (`sounddevice`), the Silero voice detector
 (`onnxruntime`), the OS credential store (`keyring`), and the D-Bus client window capture needs
 (`jeepney`). **There are no optional groups.** If `GET /api/health` reports a capability missing,
 that means a broken or partial install rather than a choice, and `uv sync` puts it back.
@@ -46,7 +46,8 @@ Two things are still outside Python and cannot be installed by `uv`:
 
 Model *weights* are not in the install either. `faster-whisper` downloads them the first time a
 model is loaded, which is why adding it to the base dependencies did not make `uv sync` fetch
-gigabytes.
+gigabytes. Cohere Transcribe does the same: its GGUF files (528 MB for Nano, 2.35 GB for the 2B
+at int8) land in the Hugging Face cache on first load.
 
 ## Adding Dependencies
 
@@ -188,6 +189,8 @@ With a real model, which is installed by default:
 
 ```bash
 uv run python scripts/run_file_session.py talk.wav --backend faster-whisper --model small
+uv run python scripts/run_file_session.py talk.wav --backend cohere-transcribe \
+    --model cohere-transcribe-2.0-nano --device cuda
 ```
 
 Replay faster than real time for a long recording:
@@ -404,8 +407,10 @@ State these explicitly rather than implying coverage:
 
 - **Live microphone and system-loopback capture.** No audio device is present. Capture code is unit
   tested against a fake device; confirming real audio arrives is a manual step on the user's machine.
-- **Real-model transcription.** `faster-whisper` and its weights are not installed by default.
-  Measuring real-time factor on real hardware is a manual step.
+- **Real-model transcription.** The weights are not downloaded by a plain test run. Measuring
+  real-time factor on real hardware is a manual step. `uv run pytest --run-real-asr` loads Cohere
+  Transcribe Nano on the GPU (downloading 528 MB the first time) and checks it against a talk read
+  by `espeak-ng`.
 - **Live LLM endpoints.** Provider clients are tested against a stubbed HTTP transport. Pointing at a
   real Ollama or Anthropic endpoint is a manual step.
 

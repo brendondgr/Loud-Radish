@@ -103,6 +103,11 @@ CONTROL_SCRIPT: Final = "utils/loud_radish_ctl.py"
 #: The logo, served by the static mount and copied into every export.
 LOGO_PATH: Final = "brand/radish.svg"
 
+#: The logo as a 256-px PNG, for desktop notifications (D-089). Rendered from the SVG with
+#: ``rsvg-convert -w 256 -h 256``; the SVG itself is 75 KB with embedded metadata, and a PNG is what
+#: every notification daemon draws.
+NOTIFICATION_ICON_PATH: Final = "brand/radish-256.png"
+
 #: The logo's palette, mirrored into ``static/css/tokens.css`` as ``--brand-*``. Recorded here so a
 #: caller that needs one — the tray, an export — does not sample it out of the SVG.
 #:

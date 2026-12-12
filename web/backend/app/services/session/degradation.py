@@ -30,6 +30,9 @@ SMALLER_MODEL: dict[str, str] = {
     "medium": "small",
     "small": "base",
     "base": "tiny",
+    # D-090: the second engine has two sizes. Nano is the bottom of its ladder; past it the remedy
+    # is a faster device, as with `tiny`.
+    "cohere-transcribe-2.0": "cohere-transcribe-2.0-nano",
 }
 
 

@@ -233,11 +233,21 @@ class LlmBackend(ABC):
         Built on :meth:`stream` rather than a separate non-streaming request, so there is only one
         code path to get right. Reasoning is discarded here — it is working, not answer.
         """
+        text, _usage = await self.complete_with_usage(messages, options)
+        return text
+
+    async def complete_with_usage(
+        self, messages: list[LlmMessage], options: GenerationOptions | None = None
+    ) -> tuple[str, LlmUsage | None]:
+        """:meth:`complete`, plus the token counts the provider reported, if it reported any."""
         parts: list[str] = []
+        usage: LlmUsage | None = None
         async for chunk in self.stream(messages, options):
             if chunk.text:
                 parts.append(chunk.text)
-        return "".join(parts).strip()
+            if chunk.usage is not None:
+                usage = chunk.usage
+        return "".join(parts).strip(), usage
 
     def describe(self) -> dict[str, Any]:
         """A JSON-safe description for the settings interface."""

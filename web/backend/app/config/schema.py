@@ -107,6 +107,9 @@ class AsrConfig(_Base):
     #: Whisper's built-in Silero filter, which strips non-speech from the buffer before decoding.
     #: The first line of defence: text that is never decoded cannot be invented.
     vad_filter: bool = True
+    #: Cohere Transcribe only (D-090): ``verbatim`` keeps fillers and false starts, ``clean``
+    #: has the model drop them. Whisper has no such switch and ignores it.
+    transcript_style: Literal["verbatim", "clean"] = "verbatim"
     hallucination: HallucinationConfig = Field(default_factory=HallucinationConfig)
     #: Run a GPU speech model in a process of its own (D-071). A GPU memory fault aborts the
     #: process that made it; isolated, that costs a restarted worker and a few seconds of

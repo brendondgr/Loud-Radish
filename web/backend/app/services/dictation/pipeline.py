@@ -29,11 +29,12 @@ import queue
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from ...config.schema import AppConfig
+from ..llm.tokens import estimate_messages, estimate_tokens
 from ..recording.batch import read_wav
 from ..recording.chunks import Chunk, plan_chunks
 from ..vad.base import VoiceActivityDetector
@@ -69,6 +70,25 @@ def cut_at_pauses(
 
 
 @dataclass
+class TidyTally:
+    """What the tidy cost, across every chunk of one dictation, for the notification (D-089)."""
+
+    #: Requests sent to the language model, including ones that failed or overran.
+    requests: int = 0
+    #: Wall-clock seconds spent in those requests, added up. Unlike `Delivered.tidy_wait_s`, this
+    #: counts the tidying that ran while a later chunk was still being transcribed.
+    seconds: float = 0.0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    #: Whether any count is an estimate, because the provider did not report its own.
+    estimated: bool = False
+
+    @property
+    def total_tokens(self) -> int:
+        return self.prompt_tokens + self.completion_tokens
+
+
+@dataclass
 class Delivered:
     """What the pipeline produced, and how long each half of it took."""
 
@@ -84,6 +104,8 @@ class Delivered:
     #: tidy of every earlier chunk ran while a later one was still being transcribed, so this is
     #: the only part of the tidy the user actually waited for (D-063).
     tidy_wait_s: float
+    #: What the tidy cost. All zeros when there was no tidy.
+    tally: TidyTally = field(default_factory=TidyTally)
 
     @property
     def raw(self) -> str:
@@ -124,6 +146,7 @@ def transcribe_and_tidy(
     texts: dict[int, str] = {}
     tidied: dict[int, bool] = {}
     pending: queue.Queue[tuple[int, str] | None] = queue.Queue()
+    tally = TidyTally()
 
     def worker() -> None:
         give_up = False
@@ -134,7 +157,7 @@ def transcribe_and_tidy(
                 continue
             if on_tidied is not None:
                 on_tidied(index, len(chunks))
-            text, ok, keep_going = tidy_one(raw, config, backend_factory)
+            text, ok, keep_going = tidy_one(raw, config, backend_factory, tally)
             texts[index], tidied[index] = text, ok
             give_up = not keep_going
 
@@ -168,39 +191,54 @@ def transcribe_and_tidy(
         all_tidied=bool(raws) and all(tidied[index] for index in range(len(raws))),
         transcribe_s=transcribed_at - started,
         tidy_wait_s=time.monotonic() - transcribed_at,
+        tally=tally,
     )
 
 
 def tidy_one(
-    raw: str, config: AppConfig, backend_factory: Callable[[], Any]
+    raw: str,
+    config: AppConfig,
+    backend_factory: Callable[[], Any],
+    tally: TidyTally | None = None,
 ) -> tuple[str, bool, bool]:
     """One chunk through the language model. Returns ``(text, tidied, keep_going)``.
 
     Falls back to ``raw`` rather than waiting: the tidy is bounded by ``cleanup_timeout_s``, and
-    whichever text wins is what gets pasted, exactly once.
+    whichever text wins is what gets pasted, exactly once. ``tally``, when given, is charged with
+    the request's time and tokens.
     """
     from ...services.llm.contract import GenerationOptions, system, user
 
-    async def ask() -> str:
+    messages = [system(prompts.resolve(config)), user(raw)]
+
+    async def ask() -> tuple[str, Any]:
         backend = backend_factory()
         options = GenerationOptions(
             temperature=0.0,
             max_output_tokens=max(256, len(raw.split()) * 6),
         )
-        return await backend.complete([system(prompts.resolve(config)), user(raw)], options)
+        with_usage = getattr(backend, "complete_with_usage", None)
+        if callable(with_usage):
+            return await with_usage(messages, options)
+        return await backend.complete(messages, options), None
 
-    async def bounded() -> str:
+    async def bounded() -> tuple[str, Any]:
         return await asyncio.wait_for(ask(), timeout=config.dictation.cleanup_timeout_s)
 
+    started = time.monotonic()
     try:
-        cleaned = asyncio.run(bounded()).strip()
+        answer, usage = asyncio.run(bounded())
+        cleaned = answer.strip()
+        _charge(tally, started, messages, cleaned, usage)
     except TimeoutError:
+        _charge(tally, started)
         logger.info(
             "The tidy pass overran %.0f s; pasting what was said instead",
             config.dictation.cleanup_timeout_s,
         )
         return raw, False, False
     except Exception as exc:  # noqa: BLE001 - no model, no server, a refusal
+        _charge(tally, started)
         logger.info("Could not tidy the dictation (%s); pasting what was said", exc)
         return raw, False, False
 
@@ -225,6 +263,34 @@ def tidy_one(
     return cleaned, True, True
 
 
+def _charge(
+    tally: TidyTally | None,
+    started: float,
+    messages: list[Any] | None = None,
+    answer: str = "",
+    usage: Any = None,
+) -> None:
+    """Add one request to the tally. Tokens only for a request that was answered.
+
+    The provider's own counts when it sent them. Otherwise an estimate, and the tally says so: most
+    OpenAI-compatible servers report usage on a stream only when asked, and this request does not
+    ask, because a server that rejects the field would cost the tidy itself.
+    """
+    if tally is None:
+        return
+    tally.requests += 1
+    tally.seconds += time.monotonic() - started
+    if messages is None:
+        return
+    prompt = int(getattr(usage, "prompt_tokens", 0) or 0)
+    completion = int(getattr(usage, "completion_tokens", 0) or 0)
+    if prompt + completion == 0:
+        prompt, completion = estimate_messages(messages), estimate_tokens(answer)
+        tally.estimated = True
+    tally.prompt_tokens += prompt
+    tally.completion_tokens += completion
+
+
 def _text_of(result: Any) -> str:
     """The recognised text of one pass, whatever shape the backend returned it in."""
     text = getattr(result, "text", None)
@@ -234,4 +300,11 @@ def _text_of(result: Any) -> str:
     return " ".join(str(getattr(word, "text", "")).strip() for word in words).strip()
 
 
-__all__ = ["Delivered", "ProgressFn", "cut_at_pauses", "tidy_one", "transcribe_and_tidy"]
+__all__ = [
+    "Delivered",
+    "ProgressFn",
+    "TidyTally",
+    "cut_at_pauses",
+    "tidy_one",
+    "transcribe_and_tidy",
+]

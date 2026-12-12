@@ -1,6 +1,6 @@
 # Project Checklist
 
-*Last updated: 2026-11-07 (the recordings lab — D-082)*
+*Last updated: 2026-12-12 (Nano replaces Whisper on this machine — D-091)*
 
 The active work list for Loud Radish. Update it whenever a task is finished or new work is
 discovered.
@@ -1252,6 +1252,64 @@ Done 2026-11-16.
       names. Tested with stand-in processes through `pgrep` itself.
 - [ ] **An endpoint that lists the model and then hangs on the completion** is still bounded only by
       `cleanup_timeout_s` (20 s). Shorten that bound for short dictations if it recurs.
+
+## Part 15 — Dictation notifications: the logo while recording, a summary after (D-089)
+
+Done 2026-12-04.
+
+- [x] **Only the first dictation ever showed a notification.** The service replaced one
+      notification id for the whole life of the server. KDE ignores a replacement for a
+      notification it has already expired, so everything after the first "Listening…" went to the
+      history unseen. Now nothing is ever replaced.
+- [x] A persistent *Recording* notification with the logo, closed with `CloseNotification` when
+      the key is pressed again, the limit is hit, or the dictation is cancelled.
+- [x] Sent through `notify-send` the way GAIFA sends them (explicit expire time, `--print-id`,
+      `--icon` to `brand/radish-256.png`, `resident` on the recording notice, the body escaped);
+      the direct D-Bus call is the fallback. Checked 2026-12-04: two dictations in a row through
+      the real service and Plasma, four notifications, each with its own id.
+- [x] A new summary notification once the words arrive (`services/dictation/report.py`): words,
+      one short line each for Recorded, Transcription, `LLM Tidying: 412 tokens, 1.9 s` (or `N/A`;
+      the reason goes to the log), and Total, plus "Not pasted: press paste yourself" if so. The per-chunk
+      progress notifications are gone; the tray still shows the state.
+- [x] `LlmBackend.complete_with_usage` returns the provider's token counts; the tidy estimates them
+      (and says "about") when the provider sent none. `GET /api/dictation` gains `tokens`, `notes`,
+      `capped_at`, and `timings.tidy_work` / `timings.total`.
+- [x] 14 tests in `tests/transcription/test_dictation_notices.py`.
+- [ ] **The owner to confirm by eye** that the logo draws and the recording notice stays up, once
+      :8395 has been restarted on this code (Claude cannot see the screen).
+- [ ] **Real token counts from OpenAI-compatible servers** need `stream_options.include_usage` on
+      the request. Not sent, because a server that rejects the field would cost the tidy itself;
+      add it with a refusal fallback in `openai_compatible.py` if estimates are not good enough.
+
+## Part 16 — Cohere Transcribe 2 as a second speech engine (D-090)
+
+Done 2026-12-12, on branch `feature/cohere-transcribe`. Plan:
+[plans/cohere-transcribe-engine.md](plans/cohere-transcribe-engine.md).
+
+- [x] The published claims checked: the 2B beats every Whisper on WER; Nano is level with
+      `large-v3-turbo`; the speed figures are datacenter numbers that do not apply here.
+- [x] Measured on this machine's GPU against Whisper `small` and `large-v3-turbo`: scripted talks
+      with exact references, plus 83 minutes of the owner's own dictations and recordings
+      (`deployment.md`, "The second engine").
+- [x] `services/asr/cohere.py` behind Seam A, isolated, on Vulkan; the zero-input loop guarded; no
+      prompt and no confidence declared rather than faked; 2B → Nano on the ladder.
+- [x] Settings: Whisper-only fields hidden for this engine with the reason, Verbatim / Clean,
+      "GPU (Vulkan)", and a first load that says it is downloading.
+- [x] `scripts/benchmark_asr.py --backend cohere-transcribe --reference talk.txt`.
+- [x] Tests: the backend against a fake runtime; `--run-real-asr` for the real model on the GPU.
+- [x] **Nano replaces Whisper on this machine, dictation included (D-091)**, decided by the owner
+      2026-12-12: `asr` set to `cohere-transcribe` / `cohere-transcribe-2.0-nano` / `cuda` / `int8`
+      / `clean` in `data/loud-radish-config.json` once the branch is merged and :8395 restarted.
+      The schema default stays the mock, which the test suite relies on.
+- [x] **Dictation uses the `clean` style** on this machine, which has no tidy model configured, so
+      fillers and stutters are dropped by the speech model itself (D-091).
+- [ ] **Numbers come back as spoken** ("one twenty eight" for "128"). The dictation tidy's shipped
+      instructions now ask for digits; that needs a tidy model set in Settings → Assistant. Without
+      one, a small number normaliser in the dictation pipeline would be the next step.
+- [ ] **Running beside the local language model on Vulkan** was not exercised: no local model was
+      being served during the work. GPU turns (D-072) apply to this engine as to Whisper.
+- [ ] **Restart :8395 on this code** once the branch is merged, then select the engine in
+      Settings → Transcription.
 
 ## Discovered work
 

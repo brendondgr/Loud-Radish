@@ -40,6 +40,13 @@ dependencies = [
     # Taking a video's sound out to transcribe it (D-076). Already installed by faster-whisper,
     # which decodes with it; named here because this code imports it directly.
     "av>=18.1.0",
+    # The second speech engine, Cohere Transcribe 2 (D-090): GGUF models on transcribe.cpp,
+    # whose Linux wheel carries CPU and Vulkan builds — a Radeon is reached through Vulkan, so
+    # this needs neither PyTorch nor the ROCm wheel of D-025.
+    "transcribe-cpp>=0.6.0",
+    # Fetching that engine's weights into the Hugging Face cache. Already installed by
+    # faster-whisper; named here because this code imports it directly.
+    "huggingface-hub>=1.0",
 ]
 
 [dependency-groups]
@@ -80,4 +87,6 @@ markers = [
     # machine, so a skipif that only probes for a server *runs* these against a reasoning model
     # every time anyone types `uv run pytest`. Pass `--run-live-llm` to mean it.
     "live_llm: talks to a real OpenAI-compatible server; needs --run-live-llm",
+    # Opt-in for the same reason: the first run downloads half a gigabyte of weights (D-090).
+    "real_asr: loads a real speech model's weights; needs --run-real-asr",
 ]

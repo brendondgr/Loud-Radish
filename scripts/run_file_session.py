@@ -11,8 +11,10 @@ Usage::
     uv run python scripts/make_fixture_wav.py --out data/fixtures
     uv run python scripts/run_file_session.py data/fixtures/alternating-20s.wav
 
-    # A real model, if the optional group is installed:
+    # A real model:
     uv run python scripts/run_file_session.py talk.wav --backend faster-whisper --model small
+    uv run python scripts/run_file_session.py talk.wav --backend cohere-transcribe \
+        --model cohere-transcribe-2.0-nano --device cuda
 
     # Faster than real time, for a long recording:
     uv run python scripts/run_file_session.py talk.wav --speed 10
@@ -142,7 +144,9 @@ def filtered_transcribe(backend, config: AsrConfig):  # noqa: ANN001, ANN201
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("wav", type=Path, help="WAV file to replay through the pipeline")
-    parser.add_argument("--backend", default="mock", help="mock | faster-whisper")
+    parser.add_argument(
+        "--backend", default="mock", help="mock | faster-whisper | cohere-transcribe"
+    )
     parser.add_argument("--model", default="small")
     parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     parser.add_argument("--precision", default="int8", choices=["int8", "float16", "float32"])

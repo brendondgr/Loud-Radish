@@ -115,3 +115,26 @@ def test_a_zero_or_negative_duration_does_not_crash_the_table(bad) -> None:
     entry = _result("base", "words", seconds=bad)
 
     assert "base" in report([entry], "clip.wav")
+
+
+# -- word error rate against a reference (D-090) -----------------------------------------------
+
+
+def test_word_error_rate_counts_edits_per_reference_word() -> None:
+    from benchmark_asr import word_error_rate
+
+    assert word_error_rate("the kelp grows back", "the kelp grows back") == 0.0
+    assert word_error_rate("the kelp grows back", "a kelp grows") == 0.5
+    assert word_error_rate("Kelp, grows-back.", "kelp grows back") == 0.0
+
+
+def test_the_report_shows_the_error_rate_only_where_there_was_a_reference() -> None:
+    scored = _result("cohere-transcribe-2.0-nano", "kelp grows back")
+    scored.wer = 0.029
+    unscored = _result("small", "kelp grows back")
+
+    table = report([scored, unscored], "talk.wav")
+
+    assert "2.9%" in table
+    small_row = next(line for line in table.splitlines() if line.strip().startswith("small"))
+    assert small_row.rstrip().endswith("—")

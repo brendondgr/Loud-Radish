@@ -15,6 +15,11 @@ Run it over a recording of the sort of thing you actually record:
 
     uv run --no-sync python scripts/benchmark_asr.py data/audio/seminar-speech-real.wav
 
+The second engine (D-090), against an exact script of what was said:
+
+    uv run --no-sync python scripts/benchmark_asr.py talk.wav --backend cohere-transcribe \
+        --precisions int8 --reference talk.txt
+
 `--no-sync` matters on an AMD machine: a plain `uv run` replaces the ROCm build of CTranslate2 with
 the PyPI one, and the models then refuse to load on the GPU (see `docs/workflow.md`).
 """
@@ -25,6 +30,7 @@ import argparse
 import difflib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -37,7 +43,10 @@ from _bootstrap import REPO_ROOT, prepare  # noqa: E402
 
 prepare()
 
-DEFAULT_MODELS = ("tiny", "base", "small")
+DEFAULT_MODELS = {
+    "faster-whisper": ("tiny", "base", "small"),
+    "cohere-transcribe": ("cohere-transcribe-2.0-nano", "cohere-transcribe-2.0"),
+}
 DEFAULT_PRECISIONS = ("int8", "float16")
 
 #: How the worker hands one result back to the parent.
@@ -54,11 +63,14 @@ class Result:
     model: str
     device: str
     precision: str
+    backend: str = "faster-whisper"
     load_seconds: float = 0.0
     transcribe_seconds: float = 0.0
     audio_seconds: float = 0.0
     words: int = 0
     agreement: float = 0.0
+    #: Word error rate against ``--reference``, or ``None`` when no reference was given.
+    wer: float | None = None
     #: Kept so the models can be compared with each other, not printed.
     text: str = ""
     error: str = ""
@@ -80,7 +92,14 @@ def audio_duration(path: Path) -> float:
         return handle.getnframes() / float(handle.getframerate())
 
 
-def measure(path: Path, model: str, device: str, precision: str, warmup: bool = True) -> Result:
+def measure(
+    path: Path,
+    model: str,
+    device: str,
+    precision: str,
+    warmup: bool = True,
+    backend: str = "faster-whisper",
+) -> Result:
     """Load one configuration, transcribe the clip, and time both halves separately.
 
     The load is timed apart from the transcription because they are paid at different moments: the
@@ -94,10 +113,10 @@ def measure(path: Path, model: str, device: str, precision: str, warmup: bool = 
     from app.services.asr.lifecycle import AsrLifecycle
     from app.services.recording.batch import transcribe_file
 
-    result = Result(model=model, device=device, precision=precision)
+    result = Result(model=model, device=device, precision=precision, backend=backend)
     result.audio_seconds = audio_duration(path)
 
-    config = AsrConfig(backend="faster-whisper", model=model, device=device, precision=precision)
+    config = AsrConfig(backend=backend, model=model, device=device, precision=precision)
     asr = AsrLifecycle(config)
     try:
         started = time.monotonic()
@@ -128,7 +147,12 @@ def measure(path: Path, model: str, device: str, precision: str, warmup: bool = 
 
 
 def measure_isolated(
-    path: Path, model: str, device: str, precision: str, warmup: bool = True
+    path: Path,
+    model: str,
+    device: str,
+    precision: str,
+    warmup: bool = True,
+    backend: str = "faster-whisper",
 ) -> Result:
     """Measure one combination in a **fresh process**, and never crash this one.
 
@@ -149,6 +173,7 @@ def measure_isolated(
             str(Path(__file__).resolve()),
             str(path),
             "--worker",
+            backend,
             model,
             device,
             precision,
@@ -165,7 +190,7 @@ def measure_isolated(
             return Result(**json.loads(line[len(WORKER_MARKER) :]))
     tail = (done.stderr or done.stdout).strip().splitlines()
     reason = tail[-1][:120] if tail else f"the worker exited with {done.returncode}"
-    return Result(model=model, device=device, precision=precision, error=reason)
+    return Result(model=model, device=device, precision=precision, backend=backend, error=reason)
 
 
 def score_agreement(results: list[Result]) -> None:
@@ -191,38 +216,68 @@ def score_agreement(results: list[Result]) -> None:
         ).ratio()
 
 
+def normalise(text: str) -> list[str]:
+    """Lower-case words without punctuation, so formatting is not scored as recognition."""
+    return re.sub(r"[^a-z0-9' ]+", " ", text.lower().replace("-", " ")).split()
+
+
+def word_error_rate(reference: str, hypothesis: str) -> float:
+    """Edits needed to turn the hypothesis into the reference, per reference word."""
+    ref, hyp = normalise(reference), normalise(hypothesis)
+    row = list(range(len(hyp) + 1))
+    for i, word in enumerate(ref, 1):
+        diagonal, row[0] = row[0], i
+        for j, other in enumerate(hyp, 1):
+            diagonal, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, diagonal + (word != other))
+    return row[len(hyp)] / max(1, len(ref))
+
+
 def report(results: list[Result], reference: str) -> str:
     """A table someone can act on."""
+    w = max([8, *(len(entry.model) for entry in results)])
     lines = [
         "",
         f"  Measured over {reference}",
         "",
-        f"  {'model':<8} {'device':<7} {'precision':<10} {'load':>7} {'speed':>9} "
-        f"{'words':>7} {'agree':>7}",
-        f"  {'-' * 8} {'-' * 7} {'-' * 10} {'-' * 7} {'-' * 9} {'-' * 7} {'-' * 7}",
+        f"  {'model':<{w}} {'device':<7} {'precision':<10} {'load':>7} {'speed':>9} "
+        f"{'words':>7} {'agree':>7} {'WER':>7}",
+        f"  {'-' * w} {'-' * 7} {'-' * 10} {'-' * 7} {'-' * 9} {'-' * 7} {'-' * 7} {'-' * 7}",
     ]
     for entry in results:
         if not entry.ok:
             lines.append(
-                f"  {entry.model:<8} {entry.device:<7} {entry.precision:<10} "
+                f"  {entry.model:<{w}} {entry.device:<7} {entry.precision:<10} "
                 f"{'—':>7} {'unavailable':>9}   {entry.error[:44]}"
             )
             continue
         lines.append(
-            f"  {entry.model:<8} {entry.device:<7} {entry.precision:<10} "
+            f"  {entry.model:<{w}} {entry.device:<7} {entry.precision:<10} "
             f"{entry.load_seconds:6.1f}s {entry.realtime_factor:8.1f}x "
-            f"{entry.words:7d} {entry.agreement * 100:6.0f}%"
+            f"{entry.words:7d} {entry.agreement * 100:6.0f}% "
+            + (f"{entry.wer * 100:6.1f}%" if entry.wer is not None else f"{'—':>7}")
         )
     lines.append("")
     lines.append("  speed = seconds of audio handled per second of wall clock.")
     lines.append("  agree = word overlap with the median-length transcript, not with the truth.")
+    lines.append("  WER   = word error rate against --reference, when one was given.")
     return "\n".join(lines)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("audio", type=Path, help="A 16 kHz mono WAV to measure over.")
-    parser.add_argument("--models", nargs="+", default=list(DEFAULT_MODELS))
+    parser.add_argument(
+        "--backend",
+        default="faster-whisper",
+        choices=list(DEFAULT_MODELS),
+        help="Which engine to measure (D-090).",
+    )
+    parser.add_argument("--models", nargs="+", help="Default: every model of the engine.")
+    parser.add_argument(
+        "--reference",
+        type=Path,
+        help="A text file of exactly what was said, for a word error rate column.",
+    )
     parser.add_argument("--devices", nargs="+", default=["cpu", "cuda"])
     parser.add_argument("--precisions", nargs="+", default=list(DEFAULT_PRECISIONS))
     parser.add_argument(
@@ -233,15 +288,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", type=Path, help="Also write the raw numbers here.")
     parser.add_argument(
         "--worker",
-        nargs=3,
-        metavar=("MODEL", "DEVICE", "PRECISION"),
+        nargs=4,
+        metavar=("BACKEND", "MODEL", "DEVICE", "PRECISION"),
         help="Internal: measure one combination and print it. Not for direct use.",
     )
     args = parser.parse_args(argv)
 
     if args.worker:
-        model, device, precision = args.worker
-        one = measure(args.audio, model, device, precision, warmup=not args.no_warmup)
+        backend, model, device, precision = args.worker
+        one = measure(
+            args.audio, model, device, precision, warmup=not args.no_warmup, backend=backend
+        )
         print(WORKER_MARKER + json.dumps(asdict(one)))
         return 0
 
@@ -256,17 +313,27 @@ def main(argv: list[str] | None = None) -> int:
     # cause was obvious, and it is why the repair now lives in front of every script (D-064).
 
     results: list[Result] = []
-    for model in args.models:
+    for model in args.models or DEFAULT_MODELS[args.backend]:
         for device in args.devices:
             for precision in args.precisions:
                 print(f"  measuring {model}/{device}/{precision}…", flush=True)
                 results.append(
                     measure_isolated(
-                        args.audio, model, device, precision, warmup=not args.no_warmup
+                        args.audio,
+                        model,
+                        device,
+                        precision,
+                        warmup=not args.no_warmup,
+                        backend=args.backend,
                     )
                 )
 
     score_agreement(results)
+    if args.reference:
+        truth = args.reference.read_text(encoding="utf-8")
+        for entry in results:
+            if entry.ok:
+                entry.wer = word_error_rate(truth, entry.text)
     print(report(results, str(args.audio)))
 
     if args.json:

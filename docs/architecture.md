@@ -118,6 +118,7 @@ Three consequences worth stating separately, because each is a constraint on eve
    │ 4. STREAMING ENGINE        │◄──────►│ 3. ASR ABSTRACTION       │
    │    services/streaming/     │        │    services/asr/  SEAM A │
    │    buffer · commit · trim  │        │    mock · faster-whisper │
+   │                            │        │    · cohere-transcribe   │
    │                            │        │    + invented-speech     │
    │                            │        │      filter (D-019)      │
    └──────────────┬─────────────┘        └──────────────────────────┘
