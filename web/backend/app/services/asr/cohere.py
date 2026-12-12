@@ -294,9 +294,16 @@ class CohereTranscribeBackend(AsrBackend):
                 raise AsrUnavailableError(
                     "huggingface_hub is not installed. Reinstall the dependencies with: uv sync"
                 ) from exc
+            # The cache first, without the network: a plain call asks huggingface.co about the
+            # file on every load even when it is already on disk, which is a request per model
+            # load the user did not ask for and a load that waits on the network.
+            try:
+                return str(hf_hub_download(repo, filename, local_files_only=True))
+            except Exception:  # noqa: BLE001 - not cached yet; fetched below
+                pass
             fetch = hf_hub_download
         size = MODELS[self._model_name]["size"].get(self._precision, "")
-        logger.info("Fetching %s from %s (%s on first use)", filename, repo, size)
+        logger.info("Downloading %s from %s (%s, first use only)", filename, repo, size)
         try:
             return str(fetch(repo, filename))
         except Exception as exc:  # noqa: BLE001 - network and cache errors vary widely
@@ -390,12 +397,12 @@ def model_list() -> list[dict[str, str]]:
         {
             "name": "cohere-transcribe-2.0-nano",
             "size": "528 MB",
-            "note": "About Whisper large-v3-turbo's accuracy; far faster here. Keeps up live.",
+            "note": "Fastest engine here: about 25x real time live on the GPU.",
         },
         {
             "name": "cohere-transcribe-2.0",
             "size": "2.35 GB",
-            "note": "Most accurate engine offered; best for recordings and hard audio.",
+            "note": "Most accurate engine here, and still about 12x real time live on the GPU.",
         },
     ]
 

@@ -24,6 +24,8 @@ import { refreshDependants } from "./bindings.js";
  */
 const GPU_LABELS = { "cohere-transcribe": "GPU (Vulkan)" };
 const GPU_LABEL = "GPU (CUDA)";
+/** `runs_on` in words. `cuda` is the contract's word for any GPU, Vulkan and ROCm included. */
+const RUNS_ON = { cuda: "the GPU", cpu: "the CPU", remote: "a remote service" };
 
 export class AsrSettings {
   constructor(root, { onStatus }) {
@@ -137,7 +139,7 @@ export class AsrSettings {
     setText(
       this.backendNote,
       backend.available
-        ? `${backend.family}. Runs on ${backend.capabilities.runs_on}.`
+        ? `${backend.family}. Runs on ${RUNS_ON[backend.capabilities.runs_on] ?? backend.capabilities.runs_on}.`
         : backend.unavailable_reason
     );
   }

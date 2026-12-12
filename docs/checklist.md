@@ -1,6 +1,6 @@
 # Project Checklist
 
-*Last updated: 2026-12-04 (dictation notifications — D-089)*
+*Last updated: 2026-12-12 (Cohere Transcribe 2 as a second speech engine — D-090)*
 
 The active work list for Loud Radish. Update it whenever a task is finished or new work is
 discovered.
@@ -1281,14 +1281,34 @@ Done 2026-12-04.
       the request. Not sent, because a server that rejects the field would cost the tidy itself;
       add it with a refusal fallback in `openai_compatible.py` if estimates are not good enough.
 
-## Discovered work
+## Part 16 — Cohere Transcribe 2 as a second speech engine (D-090)
 
-- [ ] **Cohere Transcribe 2 as a second speech engine** — planned in
-      [plans/cohere-transcribe-engine.md](plans/cohere-transcribe-engine.md), not started. The
-      2B model beats every Whisper on published WER; Nano is level with `large-v3-turbo`. The
-      published speed figures are NVIDIA datacenter numbers, so Step 1 measures both models on this
-      machine (transcribe.cpp, Vulkan and CPU) before any code is written. Open question for the
-      owner: should a dictation use the model's own `clean` style and skip the language-model tidy?
+Done 2026-12-12, on branch `feature/cohere-transcribe`. Plan:
+[plans/cohere-transcribe-engine.md](plans/cohere-transcribe-engine.md).
+
+- [x] The published claims checked: the 2B beats every Whisper on WER; Nano is level with
+      `large-v3-turbo`; the speed figures are datacenter numbers that do not apply here.
+- [x] Measured on this machine's GPU against Whisper `small` and `large-v3-turbo`: scripted talks
+      with exact references, plus 83 minutes of the owner's own dictations and recordings
+      (`deployment.md`, "The second engine").
+- [x] `services/asr/cohere.py` behind Seam A, isolated, on Vulkan; the zero-input loop guarded; no
+      prompt and no confidence declared rather than faked; 2B → Nano on the ladder.
+- [x] Settings: Whisper-only fields hidden for this engine with the reason, Verbatim / Clean,
+      "GPU (Vulkan)", and a first load that says it is downloading.
+- [x] `scripts/benchmark_asr.py --backend cohere-transcribe --reference talk.txt`.
+- [x] Tests: the backend against a fake runtime; `--run-real-asr` for the real model on the GPU.
+- [ ] **The owner's call: should Nano replace Whisper as the default?** It measured faster than
+      every Whisper here and closer to turbo than `small` is. Whisper stays the default until
+      then.
+- [ ] **The owner's call: should a dictation with this engine use `clean` and skip the
+      language-model tidy?** It would remove the tidy's wait (D-088). Numbers come back as spoken
+      ("one twenty eight"), which a tidy would fix and `clean` does not.
+- [ ] **Running beside the local language model on Vulkan** was not exercised: no local model was
+      being served during the work. GPU turns (D-072) apply to this engine as to Whisper.
+- [ ] **Restart :8395 on this code** once the branch is merged, then select the engine in
+      Settings → Transcription.
+
+## Discovered work
 
 - [ ] **Resize a real window through the portal once.** D-080 is reproduced and verified against
       the application's own pipeline (`utils/resize_capture_check.py`), but not against KWin's own

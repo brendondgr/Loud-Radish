@@ -1,6 +1,6 @@
 # Cohere Transcribe 2 as a Second Speech Engine
 
-*Written 2026-12-12. Status: **Not started (0 / 6)**. Reserves decision **D-090**.*
+*Written 2026-12-12. Status: **✅ Complete (6 / 6)**, on branch `feature/cohere-transcribe`. Takes decision **D-090**.*
 
 ## 1. Introduction
 
@@ -117,7 +117,7 @@ not report which language it detected. Word timestamps are supported, at 10 ms r
 
 ## 3. Hierarchical Step-by-Step Instructions
 
-#### Step 1: Measure on this machine before building anything
+#### Step 1: Measure on this machine before building anything ✅
 
 - **Locations:** a throwaway `uv` environment in the scratchpad, not the project's `.venv`.
   Audio: `data/audio/seminar-speech-real.wav` (real speech, no reference transcript) and the five
@@ -137,7 +137,7 @@ not report which language it detected. Word timestamps are supported, at 10 ms r
   is offered for the batch pass only. The 2B is offered live only if it also clears that bar.
 - **Action:** Undergo the verification/tests/validation process for this phase. Once validated, push changes to GitHub stating: Cohere Engine (1 / 6) Complete: Measured Transcribe 2 and Nano on this machine's GPU and CPU against Whisper.
 
-#### Step 2: The backend
+#### Step 2: The backend ✅
 
 - **Locations:** new `web/backend/app/services/asr/cohere.py` with class
   `CohereTranscribeBackend` and functions `is_available` and `compute_support`.
@@ -158,7 +158,7 @@ not report which language it detected. Word timestamps are supported, at 10 ms r
   process. One file and one registration add the engine without touching the streaming engine.
 - **Action:** Undergo the verification/tests/validation process for this phase. Once validated, push changes to GitHub stating: Cohere Engine (2 / 6) Complete: Transcribe 2 and Nano run behind the speech-model contract through transcribe.cpp.
 
-#### Step 3: Fit the pipeline around what it does not do
+#### Step 3: Fit the pipeline around what it does not do ✅
 
 - **Locations:** `services/streaming/engine.py` and `passthrough.py`. These already skip prompts
   when `accepts_prompt` is false, so the step only confirms it with a test.
@@ -176,7 +176,7 @@ not report which language it detected. Word timestamps are supported, at 10 ms r
   to be handled by declining, not by sending a value nobody reads.
 - **Action:** Undergo the verification/tests/validation process for this phase. Once validated, push changes to GitHub stating: Cohere Engine (3 / 6) Complete: Biasing, invented-speech filtering, fallback and crash recovery behave correctly with an engine that takes no prompt.
 
-#### Step 4: Settings and the model list
+#### Step 4: Settings and the model list ✅
 
 - **Locations:** `web/frontend/templates/partials/settings/asr.html`,
   `web/frontend/static/js/components/settings/asr.js`, `GET /api/asr/models` (shape unchanged:
@@ -192,7 +192,7 @@ not report which language it detected. Word timestamps are supported, at 10 ms r
   silently does nothing is the same kind of fault as D-055.
 - **Action:** Undergo the verification/tests/validation process for this phase. Once validated, push changes to GitHub stating: Cohere Engine (4 / 6) Complete: The settings offer Transcribe 2 and Nano, and say what each can and cannot do.
 
-#### Step 5: Measure through the application
+#### Step 5: Measure through the application ✅
 
 - **Locations:** `scripts/benchmark_asr.py`: add `--backend` and a reference-transcript WER column
   for the talk WAVs. An isolated instance on **:8412** with mock and scratch directories (never
@@ -206,7 +206,7 @@ not report which language it detected. Word timestamps are supported, at 10 ms r
   (D-053), not from the card.
 - **Action:** Undergo the verification/tests/validation process for this phase. Once validated, push changes to GitHub stating: Cohere Engine (5 / 6) Complete: Transcribe 2 and Nano measured live and in batch on this machine.
 
-#### Step 6: Documents
+#### Step 6: Documents ✅
 
 - **Locations:**
   - `docs/documentation.md`: D-090, the Status row, and the Tech Stack row.
@@ -220,6 +220,28 @@ not report which language it detected. Word timestamps are supported, at 10 ms r
   - `README.md`: one line naming the second engine.
 - **Rationale:** the documents ship in the same change as the code they describe.
 - **Action:** Undergo the verification/tests/validation process for this phase. Once validated, push changes to GitHub stating: Cohere Engine (6 / 6) Complete: Transcribe 2 is documented as a second engine with this machine's measurements.
+
+## 3a. What happened (2026-12-12)
+
+- **Step 1** found Nano at 154× real time on the GPU and the 2B at 59×, against Whisper turbo's 29×
+  and `small`'s 24×, with the 2B the most accurate (1.0% WER on the scripted talks against turbo's
+  1.8%). The owner suggested scoring the real recordings and dictations already on the machine; that
+  showed several stored Whisper dictations had lost most of their speech. It also found the one input
+  Nano mishandles: exact digital zeros, which it answers with a looping phrase. The owner asked for
+  GPU testing only partway through, so Whisper was not measured on the CPU, and the Cohere CPU
+  figures are recorded only as the crash-fallback speed.
+- **Step 2–3** went as planned, plus a zero guard and dither, a warm pass inside `load()`, a
+  cache-first weight lookup (no request to huggingface.co when the file is on disk), and a load
+  message that says when it is downloading.
+- **Step 4** hides Whisper-only fields for this engine rather than disabling them, using the
+  existing `data-when` mechanism, with a sentence saying why.
+- **Step 5** used `scripts/run_file_session.py` for the live figures (the start route no longer
+  takes a file source) and the Recordings page's transcribe-on-approval for the in-app check, on an
+  isolated server on :8412. Live, the 2B sustained 12× at 4.4% WER where turbo sustained 2.1× at
+  15.3%. A first attempt at an in-app live session started on the microphone, because the start
+  route defaults to it. It was stopped after 3.6 s and its files deleted unread.
+- **Not done:** running beside a local language model on Vulkan (none was being served), and the
+  owner's two decisions in checklist Part 16.
 
 ## 4. Deliverables Table
 

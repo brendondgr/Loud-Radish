@@ -409,7 +409,7 @@ State these explicitly rather than implying coverage:
   tested against a fake device; confirming real audio arrives is a manual step on the user's machine.
 - **Real-model transcription.** The weights are not downloaded by a plain test run. Measuring
   real-time factor on real hardware is a manual step. `uv run pytest --run-real-asr` loads Cohere
-  Transcribe Nano on the CPU (downloading 528 MB the first time) and checks it against a talk read
+  Transcribe Nano on the GPU (downloading 528 MB the first time) and checks it against a talk read
   by `espeak-ng`.
 - **Live LLM endpoints.** Provider clients are tested against a stubbed HTTP transport. Pointing at a
   real Ollama or Anthropic endpoint is a manual step.

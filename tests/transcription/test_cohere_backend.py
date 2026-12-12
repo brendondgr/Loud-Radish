@@ -359,3 +359,36 @@ def test_other_engines_still_just_say_loading() -> None:
     from app.services.asr.registry import load_note
 
     assert load_note(AsrConfig(backend="faster-whisper", model="small")) == "Loading model"
+
+
+def test_cached_weights_load_without_asking_the_network(monkeypatch) -> None:
+    import huggingface_hub
+
+    calls: list[dict] = []
+
+    def hf_hub_download(repo, filename, **kwargs):
+        calls.append(kwargs)
+        return f"/cache/{filename}"
+
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", hf_hub_download)
+    backend = CohereTranscribeBackend(runtime=FakeRuntime())
+    backend.load()
+
+    assert calls == [{"local_files_only": True}]
+
+
+def test_uncached_weights_are_downloaded(monkeypatch) -> None:
+    import huggingface_hub
+
+    calls: list[dict] = []
+
+    def hf_hub_download(repo, filename, **kwargs):
+        calls.append(kwargs)
+        if kwargs.get("local_files_only"):
+            raise FileNotFoundError(filename)
+        return f"/cache/{filename}"
+
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", hf_hub_download)
+    CohereTranscribeBackend(runtime=FakeRuntime()).load()
+
+    assert calls == [{"local_files_only": True}, {}]

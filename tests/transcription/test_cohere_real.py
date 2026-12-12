@@ -1,4 +1,4 @@
-"""Cohere Transcribe 2 Nano for real, on the CPU (D-090). Opt-in: ``--run-real-asr``.
+"""Cohere Transcribe 2 Nano for real, on the GPU (D-090). Opt-in: ``--run-real-asr``.
 
 The first run downloads the 528 MB Q8_0 weights into the Hugging Face cache. The speech is one of
 the tracked talk scripts in ``docs/assets/talks/`` read by ``espeak-ng``, as D-087 voiced them.
@@ -23,7 +23,12 @@ TALK = Path(__file__).resolve().parents[2] / "docs" / "assets" / "talks" / "2-re
 
 @pytest.fixture(scope="module")
 def nano():
-    backend = CohereTranscribeBackend(device="cpu")
+    # The GPU, through Vulkan: the device this engine is used on. A machine without one skips.
+    from app.services.asr.cohere import gpu_present
+
+    if not gpu_present():
+        pytest.skip("no Vulkan GPU on this machine")
+    backend = CohereTranscribeBackend(device="cuda")
     backend.load()
     yield backend
     backend.unload()
