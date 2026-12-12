@@ -109,7 +109,9 @@ TranscriberPrototype/                # this checkout keeps the old name; the pro
 │   │   │       ├── contract.py    # Interface, word tokens, capability declaration
 │   │   │       ├── registry.py    # Backend registration and construction
 │   │   │       ├── mock.py        # Scripted backend; what makes the engine testable
-│   │   │       ├── faster_whisper.py  # The real default, optional dependency
+│   │   │       ├── faster_whisper.py  # The default engine: Whisper on CTranslate2
+│   │   │       ├── cohere.py      # The second engine: Cohere Transcribe 2 and Nano on
+│   │   │       │                  #   transcribe.cpp, Vulkan or CPU (D-090)
 │   │   │       ├── hallucination.py  # Discards text the model invented (D-019)
 │   │   │       ├── prompting.py   # Session and rolling-context term biasing
 │   │   │       ├── isolated.py    # A GPU backend in its own process: supervised, restarted after

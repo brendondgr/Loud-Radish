@@ -57,6 +57,8 @@ _INFO: dict[str, Callable[[], BackendInfo]] = {}
 #: that drive a GPU, where a fault aborts whichever process made it. The mock stays in-process,
 #: because it cannot fault and the tests that use it would pay a process start each.
 _ISOLATED: set[str] = set()
+#: What to say while a backend loads, when "Loading model" would hide something slow — a download.
+_LOAD_NOTES: dict[str, Callable[[AsrConfig], str]] = {}
 
 
 def register(
@@ -65,10 +67,13 @@ def register(
     info: Callable[[], BackendInfo],
     *,
     isolate: bool = False,
+    load_note: Callable[[AsrConfig], str] | None = None,
 ) -> None:
     """Register a backend and the description of it shown in the UI."""
     _FACTORIES[backend_id] = factory
     _INFO[backend_id] = info
+    if load_note is not None:
+        _LOAD_NOTES[backend_id] = load_note
     if isolate:
         _ISOLATED.add(backend_id)
     else:
@@ -78,6 +83,18 @@ def register(
 def registered_ids() -> list[str]:
     """Every registered backend id, in registration order."""
     return list(_FACTORIES)
+
+
+def load_note(config: AsrConfig) -> str:
+    """The progress message for loading ``config``'s model: "Loading model" unless the backend
+    knows better. Never raises — a message is not worth a failed load."""
+    describe = _LOAD_NOTES.get(config.backend)
+    if describe is not None:
+        try:
+            return describe(config) or "Loading model"
+        except Exception:  # noqa: BLE001
+            return "Loading model"
+    return "Loading model"
 
 
 def available_backends() -> list[BackendInfo]:
@@ -195,5 +212,45 @@ def _faster_whisper_info() -> BackendInfo:
     )
 
 
+def _build_cohere(config: AsrConfig) -> AsrBackend:
+    from .cohere import CohereTranscribeBackend
+
+    return CohereTranscribeBackend(
+        model=config.model,
+        device=config.device,
+        precision=config.precision,
+        language=config.language,
+        transcript_style=config.transcript_style,
+    )
+
+
+def _cohere_info() -> BackendInfo:
+    from .cohere import CohereTranscribeBackend, compute_support, is_available, model_list
+
+    available = is_available()
+    return BackendInfo(
+        backend_id="cohere-transcribe",
+        name="Cohere Transcribe 2 (transcribe.cpp)",
+        family="Conformer encoder-decoder",
+        available=available,
+        unavailable_reason=(
+            "" if available else "Not installed. Reinstall the dependencies with: uv sync"
+        ),
+        capabilities=CohereTranscribeBackend().capabilities,
+        models=model_list(),
+        compute=compute_support() if available else {},
+    )
+
+
 register("mock", _build_mock, _mock_info)
 register("faster-whisper", _build_faster_whisper, _faster_whisper_info, isolate=True)
+# D-090: a second engine. Isolated like Whisper, because it drives the same GPU.
+def _cohere_load_note(config: AsrConfig) -> str:
+    from .cohere import load_note
+
+    return load_note(config.model, config.precision)
+
+
+register(
+    "cohere-transcribe", _build_cohere, _cohere_info, isolate=True, load_note=_cohere_load_note
+)

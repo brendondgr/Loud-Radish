@@ -113,6 +113,8 @@ def test_an_assistant_failure_is_never_critical() -> None:
         ("small", "base"),
         ("base", "tiny"),
         ("tiny", None),
+        ("cohere-transcribe-2.0", "cohere-transcribe-2.0-nano"),
+        ("cohere-transcribe-2.0-nano", None),
     ],
 )
 def test_each_model_knows_the_next_one_down(model: str, expected: str | None) -> None:

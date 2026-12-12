@@ -115,7 +115,7 @@ to a real language model unless you pass `--run-live-llm`.
 microphone / computer sound / window
     ▼  audio capture — 16 kHz mono, several inputs mixed, never blocking
     ▼  voice activity detection — speech, pauses
-    ▼  streaming engine ◄──► speech model   (faster-whisper, in its own process)
+    ▼  streaming engine ◄──► speech model   (Whisper or Cohere Transcribe, in its own process)
     ▼  transcript store — SQLite, append-only
     ▼  HTTP for operations, WebSocket for the live stream
     ▼  browser — committed text, and the tentative tail shown apart from it

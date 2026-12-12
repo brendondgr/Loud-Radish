@@ -139,7 +139,7 @@ not report which language it detected. Word timestamps are supported, at 10 ms r
 
 #### Step 2: The backend
 
-- **Locations:** new `web/backend/app/services/asr/transcribe_cpp.py` with class
+- **Locations:** new `web/backend/app/services/asr/cohere.py` with class
   `CohereTranscribeBackend` and functions `is_available` and `compute_support`.
   `services/asr/registry.py`: `_build_cohere`, `_cohere_info`, and
   `register("cohere-transcribe", …, isolate=True)`. `pyproject.toml`: add `transcribe-cpp` and
@@ -225,8 +225,8 @@ not report which language it detected. Word timestamps are supported, at 10 ms r
 
 | Deliverable | Description | Location (File/Path) |
 | --- | --- | --- |
-| Measurement spike | Speed, WER and silence behaviour of both models on GPU and CPU against Whisper; go/no-go for live use | `scripts/benchmark_cohere_spike.py` (or folded into `scripts/benchmark_asr.py`) |
-| Backend | The two models behind `AsrBackend` through transcribe.cpp | `web/backend/app/services/asr/transcribe_cpp.py` |
+| Measurement spike | Speed, WER and silence behaviour of both models on GPU and CPU against Whisper; go/no-go for live use | folded into `scripts/benchmark_asr.py` (`--backend`, `--reference`); the one-off spike that also scored the owner's own recordings stayed out of the repository, because it reads private data |
+| Backend | The two models behind `AsrBackend` through transcribe.cpp | `web/backend/app/services/asr/cohere.py` |
 | Registration | Engine id `cohere-transcribe`, models `cohere-transcribe-2.0-nano` and `cohere-transcribe-2.0`, isolated | `web/backend/app/services/asr/registry.py` |
 | Configuration | `asr.transcript_style` (verbatim / clean) | `web/backend/app/config/schema.py` |
 | Dependencies | `transcribe-cpp`, `huggingface-hub` as ordinary dependencies (D-023) | `pyproject.toml`, `uv.lock` |

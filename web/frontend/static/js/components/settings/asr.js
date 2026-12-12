@@ -15,6 +15,15 @@ import { $, el, setText, toggle } from "../../core/dom.js";
 import { config } from "../../stores/config.js";
 import { api } from "../../transport/api.js";
 import { ASR_PROGRESS } from "../../transport/events.js";
+import { refreshDependants } from "./bindings.js";
+
+/**
+ * What the GPU option is called per engine. faster-whisper reaches an AMD card through
+ * CTranslate2's CUDA API, so "CUDA" is what it reports; Cohere Transcribe reaches it through Vulkan
+ * (D-090). Both are the same `cuda` value in the configuration, the contract's word for "a GPU".
+ */
+const GPU_LABELS = { "cohere-transcribe": "GPU (Vulkan)" };
+const GPU_LABEL = "GPU (CUDA)";
 
 export class AsrSettings {
   constructor(root, { onStatus }) {
@@ -80,6 +89,9 @@ export class AsrSettings {
     }
 
     for (const option of this.deviceSelect?.options ?? []) {
+      if (option.value === "cuda") {
+        option.textContent = GPU_LABELS[this.backendSelect?.value] ?? GPU_LABEL;
+      }
       const supported = compute.devices.includes(option.value);
       option.disabled = !supported;
       option.textContent = option.textContent.replace(/ — not available.*$/, "");
@@ -178,6 +190,9 @@ export class AsrSettings {
       await config.patch({ "asr.backend": this.backendSelect.value });
       this.renderBackendNote();
       this.renderModels();
+      this.renderCompute();
+      // Engine-specific fields (`data-when="asr.backend=…"`) follow the engine.
+      refreshDependants(this.root);
       // The model list changed with the engine, so the chosen model has to be written too.
       await this.onModelChanged();
     } catch (error) {

@@ -118,6 +118,12 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=False,
         help="Run the tests that talk to a real OpenAI-compatible server.",
     )
+    parser.addoption(
+        "--run-real-asr",
+        action="store_true",
+        default=False,
+        help="Run the tests that load real speech-model weights (downloads them on first use).",
+    )
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -126,12 +132,17 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     Skipped rather than filtered out, so a run says plainly that they exist and were not run —
     a silently shorter suite is how the opposite mistake gets made.
     """
-    if config.getoption("--run-live-llm"):
-        return
-    skip = pytest.mark.skip(reason="needs --run-live-llm (talks to a real model)")
-    for item in items:
-        if "live_llm" in item.keywords:
-            item.add_marker(skip)
+    gates = {
+        "live_llm": ("--run-live-llm", "talks to a real model"),
+        "real_asr": ("--run-real-asr", "loads real speech-model weights"),
+    }
+    for marker, (option, why) in gates.items():
+        if config.getoption(option):
+            continue
+        skip = pytest.mark.skip(reason=f"needs {option} ({why})")
+        for item in items:
+            if marker in item.keywords:
+                item.add_marker(skip)
 
 
 class NoPortalInTests:
