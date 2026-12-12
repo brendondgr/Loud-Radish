@@ -1283,6 +1283,13 @@ Done 2026-12-04.
 
 ## Discovered work
 
+- [ ] **Cohere Transcribe 2 as a second speech engine** — planned in
+      [plans/cohere-transcribe-engine.md](plans/cohere-transcribe-engine.md), not started. The
+      2B model beats every Whisper on published WER; Nano is level with `large-v3-turbo`. The
+      published speed figures are NVIDIA datacenter numbers, so Step 1 measures both models on this
+      machine (transcribe.cpp, Vulkan and CPU) before any code is written. Open question for the
+      owner: should a dictation use the model's own `clean` style and skip the language-model tidy?
+
 - [ ] **Resize a real window through the portal once.** D-080 is reproduced and verified against
       the application's own pipeline (`utils/resize_capture_check.py`), but not against KWin's own
       renegotiation, which needs the screen-sharing dialog answered by a person. Record a window,
