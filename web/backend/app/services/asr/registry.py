@@ -195,7 +195,10 @@ def _faster_whisper_info() -> BackendInfo:
                 # of large-v3's accuracy at roughly four times its speed, which on a GPU makes it
                 # the only large-class model that keeps up with a live talk. Measured on a Radeon
                 # 8060S: 40x batch real-time, the same as `small`, from a large-v3-derived model.
-                "note": "Best accuracy that still keeps up live. The right default with a GPU.",
+                "note": (
+                    "The best Whisper on a GPU. Cohere Transcribe Nano measured faster and as "
+                    "accurate on this machine (D-090)."
+                ),
             },
             {
                 "name": "medium",

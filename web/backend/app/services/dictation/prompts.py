@@ -31,8 +31,8 @@ Do exactly this and nothing more:
 2. Remove filler words the speaker did not mean to say: "um", "uh", "er", and a repeated word that
    is plainly a stumble ("the the").
 3. Fix an obvious mis-transcription of a common word only where the intended word is unambiguous.
-4. Write spoken symbols and code the way they are written: "dot py" becomes ".py", "open paren"
-   becomes "(".
+4. Write spoken symbols, code and numbers the way they are written: "dot py" becomes ".py",
+   "open paren" becomes "(", "one twenty eight" becomes "128", "two point five" becomes "2.5".
 
 Do NOT:
 - Reword, shorten, expand, summarise, or improve the phrasing. The words are the speaker's.

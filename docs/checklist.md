@@ -1,6 +1,6 @@
 # Project Checklist
 
-*Last updated: 2026-12-12 (Cohere Transcribe 2 as a second speech engine — D-090)*
+*Last updated: 2026-12-12 (Nano replaces Whisper on this machine — D-091)*
 
 The active work list for Loud Radish. Update it whenever a task is finished or new work is
 discovered.
@@ -1297,12 +1297,15 @@ Done 2026-12-12, on branch `feature/cohere-transcribe`. Plan:
       "GPU (Vulkan)", and a first load that says it is downloading.
 - [x] `scripts/benchmark_asr.py --backend cohere-transcribe --reference talk.txt`.
 - [x] Tests: the backend against a fake runtime; `--run-real-asr` for the real model on the GPU.
-- [ ] **The owner's call: should Nano replace Whisper as the default?** It measured faster than
-      every Whisper here and closer to turbo than `small` is. Whisper stays the default until
-      then.
-- [ ] **The owner's call: should a dictation with this engine use `clean` and skip the
-      language-model tidy?** It would remove the tidy's wait (D-088). Numbers come back as spoken
-      ("one twenty eight"), which a tidy would fix and `clean` does not.
+- [x] **Nano replaces Whisper on this machine, dictation included (D-091)**, decided by the owner
+      2026-12-12: `asr` set to `cohere-transcribe` / `cohere-transcribe-2.0-nano` / `cuda` / `int8`
+      / `clean` in `data/loud-radish-config.json` once the branch is merged and :8395 restarted.
+      The schema default stays the mock, which the test suite relies on.
+- [x] **Dictation uses the `clean` style** on this machine, which has no tidy model configured, so
+      fillers and stutters are dropped by the speech model itself (D-091).
+- [ ] **Numbers come back as spoken** ("one twenty eight" for "128"). The dictation tidy's shipped
+      instructions now ask for digits; that needs a tidy model set in Settings → Assistant. Without
+      one, a small number normaliser in the dictation pipeline would be the next step.
 - [ ] **Running beside the local language model on Vulkan** was not exercised: no local model was
       being served during the work. GPU turns (D-072) apply to this engine as to Whisper.
 - [ ] **Restart :8395 on this code** once the branch is merged, then select the engine in

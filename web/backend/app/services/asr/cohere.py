@@ -397,7 +397,7 @@ def model_list() -> list[dict[str, str]]:
         {
             "name": "cohere-transcribe-2.0-nano",
             "size": "528 MB",
-            "note": "Fastest engine here: about 25x real time live on the GPU.",
+            "note": "Recommended. The fastest engine here: about 25x real time live on the GPU.",
         },
         {
             "name": "cohere-transcribe-2.0",
@@ -408,7 +408,7 @@ def model_list() -> list[dict[str, str]]:
 
 
 def load_note(model: str, precision: str) -> str:
-    """"Downloading …" when the weights are not in the Hugging Face cache yet, else "Loading model".
+    """Say "Downloading …" when the weights are not cached yet, else "Loading model".
 
     Asks the cache only, never the network: this runs in the server while the load starts.
     """
